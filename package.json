@@ -1,0 +1,38 @@
+{
+  "name": "baby-leaps-pwa",
+  "version": "1.0.0",
+  "description": "오구아이 (OguAi) — 셀프호스팅 AI 육아 기록 PWA (Netlify Identity + Blobs + MCP)",
+  "scripts": {
+    "test": "node --import tsx --test tests/*.test.ts",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "icons": "node scripts/icons.mjs"
+  },
+  "keywords": ["baby-tracker", "pwa", "mcp", "netlify", "oguai"],
+  "author": "blueberrypasta",
+  "license": "MIT",
+  "dependencies": {
+    "@google/genai": "^3.9.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@netlify/blobs": "^11.1.13",
+    "@netlify/functions": "^7.0.0",
+    "@netlify/identity": "^2.0.1",
+    "lucide-react": "^1.91.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "sharp": "^0.35.6",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  },
+  "type": "module",
+  "private": true
+}

@@ -1,0 +1,9 @@
+.pattern-clock{display:grid;gap:12px}
+.pattern-clock svg{display:block;width:100%;max-width:320px;margin:auto}
+.pattern-clock svg text{fill:var(--muted);font-size:10px}
+.pattern-clock svg .clock-center{fill:var(--ink);font-size:19px;font-weight:750}
+.pattern-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.pattern-summary div{display:grid;gap:4px;padding:9px 5px;border-radius:10px;background:var(--pill);text-align:center}
+.pattern-summary strong{font-size:12px}
+.clock-legend{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 12px}
+.clock-legend span{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:11px}

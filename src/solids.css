@@ -1,0 +1,13 @@
+.stock-strip{display:flex;align-items:stretch;gap:8px;overflow-x:auto;padding:2px 1px 8px;max-width:100%}
+.stock-card{min-width:104px;max-width:152px;flex:none;display:grid;align-content:center;gap:4px;padding:8px;background:var(--pill);border:1px solid var(--line);border-radius:12px}
+.stock-actions{display:flex;gap:3px}
+.stock-actions button{flex:1;font-size:11px;padding-inline:3px}
+.solid-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}
+.solid-calendar>small{padding-block:5px}
+.solid-day{display:flex;align-items:center;flex-direction:column;gap:2px;min-width:0;min-height:84px;padding:5px 1px;border:1px solid var(--line);border-radius:7px;background:var(--surface)}
+.solid-day[aria-pressed=true]{background:var(--pill);border-color:var(--ink)}
+.solid-day small{font-size:9px;line-height:1.15;max-width:100%;overflow-wrap:anywhere}
+.solid-day small span{display:inline-block}
+.ingredient-badge{padding:2px 3px;background:var(--pill);border-radius:5px}
+.ingredient-badge.reacted{background:#991b1b;color:#fff}
+.solid-ingredient{margin:0;border:1px solid var(--line);border-radius:10px;min-width:0}
