@@ -1,4 +1,4 @@
-import type { CareEntry } from './care'
+import { careSchema, normalizeFeedingTimes, type CareEntry } from './care'
 import type { GeminiAction } from './gemini'
 import { nextStamp,type AppState,type Diary } from './merge'
 import { patchDiaper,patchDiary,patchFeeding } from './record-edits'
@@ -18,10 +18,13 @@ export function applyAssistantRecords(state: AppState, actions: GeminiAction[], 
   let pendingPhoto=photo
   for (const action of actions) {
     switch (action.action) {
-      case 'log_feeding':
-        setCare(crypto.randomUUID(),{kind:'feeding',method:action.method,amountMl:action.amountMl,durationMin:action.durationMin,
-          note:action.note,time:action.timeIso??new Date(created).toISOString(),source:'gemini'})
+      case 'log_feeding': {
+        const candidate=careSchema.safeParse(normalizeFeedingTimes({kind:'feeding',method:action.method,
+          amountMl:action.amountMl,durationMin:action.durationMin,endTime:action.endTimeIso,
+          note:action.note,time:action.timeIso??new Date(created).toISOString(),source:'gemini'}))
+        if (candidate.success) setCare(crypto.randomUUID(),candidate.data)
         break
+      }
       case 'log_diaper':
         setCare(crypto.randomUUID(),{kind:'diaper',diaperType:action.diaperType,
           urineColor:action.diaperType==='poop'?undefined:action.urineColor,
@@ -35,7 +38,10 @@ export function applyAssistantRecords(state: AppState, actions: GeminiAction[], 
         break
       case 'update_feeding': {
         const entry=care[action.id]?.value
-        if (entry?.kind==='feeding') setCare(action.id,patchFeeding(entry,action))
+        if (entry?.kind==='feeding') {
+          const candidate=careSchema.safeParse(patchFeeding(entry,{...action,endTime:action.endTimeIso}))
+          if (candidate.success) setCare(action.id,candidate.data)
+        }
         break
       }
       case 'update_diaper': {

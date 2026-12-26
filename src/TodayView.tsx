@@ -154,9 +154,10 @@ export function TodayView(props: Props) {
     return Math.max(0, Math.min(1, (actual.age / 7 - a) / (sunnyEnd - a)))
   })() : 0
   const idOf = new Map(care.map(([id, value]) => [value, id]))
+  const formatKo = (time: string) => new Date(time).toLocaleTimeString('ko-KR', {hour: 'numeric', minute: '2-digit'})
   const timeline = [
     ...groupBottleSessions(dayCare).map(session => ({
-      key: idOf.get(session.entries[0])!, time: session.time,
+      key: idOf.get(session.entries[0])!, time: session.time, endTime: session.endTime,
       kind: session.entries[0].kind === 'feeding' ? 'feeding' : session.entries[0].diaperType === 'pee' ? 'pee' : 'poop',
       label: session.detail ?? describeCare(session.entries[0]),
       note: session.entries.map(item => item.note).filter(Boolean).join(' · '),
@@ -243,7 +244,10 @@ export function TodayView(props: Props) {
       <div className="focus-since">
         <p>마지막 수유</p>
         <strong>{day === today ? last.lastFeeding?.elapsed ?? '—' : '—'}</strong>
-        {day === today && last.lastFeeding && <small>{last.lastFeeding.detail}</small>}
+        {day === today && last.lastFeeding && <>
+          {last.lastFeeding.endTime && <small className="focus-since-range">{last.lastFeeding.time}~{last.lastFeeding.endTime}</small>}
+          <small>{last.lastFeeding.detail}</small>
+        </>}
       </div>
       <dl className="focus-facts">
         <div><dt>평균 텀</dt><dd>{formatMinutes(averageFeedingGap(dayCare))}</dd></div>
@@ -296,7 +300,9 @@ export function TodayView(props: Props) {
         </>}
         {timeline.map(item => <li key={`${item.kind}-${item.key}`}>
           <button onClick={item.open}>
-            <time dateTime={item.time}>{new Date(item.time).toLocaleTimeString('ko-KR', {hour: 'numeric', minute: '2-digit'})}</time>
+            <time dateTime={item.time}>{formatKo(item.time)}
+              {'endTime' in item && typeof item.endTime === 'string' && <span className="timeline-end-time">~{formatKo(item.endTime)}</span>}
+            </time>
             <i className={`event-dot ${item.kind}`}/><span><strong>{item.label}</strong>{item.note && <small>{item.note}</small>}</span>
           </button>
         </li>)}

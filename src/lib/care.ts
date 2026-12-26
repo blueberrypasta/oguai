@@ -47,24 +47,70 @@ export const sourceLabels = {app:'앱',gemini:'Gemini',mcp:'MCP',shortcut:'단�
 export const maxCarePhotoLength = 420_000
 export const carePhotoRegex = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/
 export const carePhoto = z.string().max(maxCarePhotoLength).regex(carePhotoRegex).optional()
+export const isoTime = z.iso.datetime({offset:true}).refine(value=>Number.isFinite(Date.parse(value)))
 export const feedingFields = {
   method:z.enum(Object.keys(feedingLabels) as (keyof typeof feedingLabels)[]),
   amountMl:z.number().positive().max(2000).optional(),
   durationMin:z.number().positive().max(1440).optional(),
+  endTime:isoTime.optional(),
 }
 export const diaperFields = {
   diaperType:z.enum(Object.keys(diaperLabels) as (keyof typeof diaperLabels)[]),
   urineColor:z.enum(Object.keys(urineColorLabels) as (keyof typeof urineColorLabels)[]).optional(),
   color:z.enum(Object.keys(colorLabels) as (keyof typeof colorLabels)[]).optional(),
 }
-export const isoTime = z.iso.datetime({offset:true}).refine(value=>Number.isFinite(Date.parse(value)))
 export const careNote = z.string().trim().max(2000).optional()
 const common = {time:isoTime,note:careNote,source:z.enum(Object.keys(sourceLabels) as (keyof typeof sourceLabels)[]).optional()}
 export const careSchema = z.discriminatedUnion('kind',[
-  z.object({kind:z.literal('feeding'),...common,...feedingFields}),
+  z.object({kind:z.literal('feeding'),...common,...feedingFields}).superRefine((entry,ctx)=>{
+    if (entry.endTime === undefined || validFeedingEndMs(entry.time,entry.endTime) !== null) return
+    const message = Date.parse(entry.endTime) <= Date.parse(entry.time)
+      ? '종료 시각은 시작 시각보다 늦어야 해요.'
+      : '수유 시작과 종료 사이가 24시간 이내여야 해요.'
+    ctx.addIssue({code:'custom',path:['endTime'],message})
+  }),
   z.object({kind:z.literal('diaper'),...common,...diaperFields,photo:carePhoto}),
 ])
 export type CareEntry = z.infer<typeof careSchema>
+const maxFeedingMs = 1440 * 60_000
+
+function validFeedingEndMs(time: string, endTime: string): number | null {
+  const startMs = Date.parse(time), endMs = Date.parse(endTime)
+  return endMs > startMs && endMs - startMs <= maxFeedingMs ? endMs : null
+}
+
+function positiveDuration(value: number | undefined): value is number {
+  return value !== undefined && Number.isFinite(value) && value > 0
+}
+
+export function feedingEndMs(entry: CareEntry): number | null {
+  if (entry.kind !== 'feeding') return null
+  const startMs = Date.parse(entry.time)
+  if (!Number.isFinite(startMs)) return null
+  const endMs = entry.endTime ? validFeedingEndMs(entry.time,entry.endTime) : null
+  if (endMs !== null) return endMs
+  return positiveDuration(entry.durationMin) ? startMs + Math.round(entry.durationMin * 60_000) : null
+}
+
+type FeedingTimes = { time: string; endTime?: string; durationMin?: number }
+
+function durationFromEnd({time,endTime}: FeedingTimes): number | undefined {
+  const endMs = endTime ? validFeedingEndMs(time,endTime) : null
+  if (endMs === null) return undefined
+  const minutes = Math.round((endMs - Date.parse(time)) / 6000) / 10
+  return minutes > 0 ? minutes : undefined
+}
+
+export function feedingDurationMin(entry: Extract<CareEntry,{kind:'feeding'}>): number | undefined {
+  return positiveDuration(entry.durationMin) ? entry.durationMin : durationFromEnd(entry)
+}
+
+export function normalizeFeedingTimes<T extends FeedingTimes>(entry: T): T {
+  if (!entry.endTime || entry.durationMin !== undefined) return entry
+  const durationMin = durationFromEnd(entry)
+  return durationMin === undefined ? entry : {...entry,durationMin}
+}
+
 export const careDate = z.string().refine(validDate)
 export const storedTimeZone = z.string().max(100).refine(value=>{
   try { new Intl.DateTimeFormat('en',{timeZone:value}); return true } catch { return false }
@@ -92,7 +138,8 @@ export function describeCare(entry:CareEntry) {
     }
     return `${diaperLabels[entry.diaperType]} 기저귀${parts.length?' · '+parts.join(' · '):''}`
   }
-  return [feedingLabels[entry.method],entry.amountMl===undefined?'':`${entry.amountMl}mL`,entry.durationMin===undefined?'':`${entry.durationMin}분`].filter(Boolean).join(' ')
+  const durationMin=feedingDurationMin(entry)
+  return [feedingLabels[entry.method],entry.amountMl===undefined?'':`${entry.amountMl}mL`,durationMin===undefined?'':`${durationMin}분`].filter(Boolean).join(' ')
 }
 export function summarizeCare(entries:CareEntry[],now=new Date(),timeZone?:string) {
   const day = dateInZone(now,timeZone)
@@ -107,7 +154,7 @@ export function summarizeCare(entries:CareEntry[],now=new Date(),timeZone?:strin
       if (entry.method==='formula'||entry.method==='pumped') totalMl+=entry.amountMl??0
       else {
         breastCount++
-        breastMinutes+=entry.durationMin??0
+        breastMinutes+=feedingDurationMin(entry)??0
       }
     } else {
       if (entry.diaperType!=='poop') pee++

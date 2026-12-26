@@ -120,3 +120,19 @@ describe('mixed bottle in latest care', () => {
     assert.match(buildGlance([formula,{...expressed,amountMl:undefined}],now).lastFeeding!.detail,/부분|미입력/)
   })
 })
+
+it('shows the latest component end for a mixed bottle and keeps each row start', () => {
+  const time=localIso(2026,12,13,9,40)
+  const entries: CareEntry[]=[
+    {kind:'feeding',method:'formula',time,endTime:localIso(2026,12,13,9,55)},
+    {kind:'feeding',method:'pumped',time:localIso(2026,12,13,9,40,20),durationMin:8},
+    {kind:'feeding',method:'formula',time:localIso(2026,12,13,7,30)},
+  ]
+  const glance=buildGlance(entries,new Date(2026,11,13,10))
+  assert.equal(glance.lastFeeding?.time,'09:40')
+  assert.equal(glance.lastFeeding?.endTime,'09:55')
+  assert.deepEqual(glance.today.map(item=>[item.time,item.endTime]),[
+    ['09:40','09:48'],['09:40','09:55'],['07:30',undefined],
+  ])
+  assert.equal(Object.hasOwn(glance.today[2],'endTime'),false)
+})

@@ -1,7 +1,7 @@
 import { summarizeSleep } from './sleeps'
 import { latestHeight } from './heights'
 import { leaps } from '../data/leaps'
-import { careSummaryText,describeCare,lastFeedingText,type CareSummary } from './care'
+import { careSummaryText,describeCare,feedingEndMs,lastFeedingText,type CareSummary } from './care'
 import { addDays,phase,todayISO } from './leaps'
 import { liveEntries,type AppState } from './merge'
 import { describeTemp,feverAlert,formatElapsedMin,liveTemps,tempStatus,tempStatusLabels,FEVER_WINDOW_MS } from './temps'
@@ -43,7 +43,12 @@ export function buildBabyContext(state: AppState, now: Date, age: string, actual
   ].join('\n')
   const care = liveEntries(state.care??{}).map(([id,entry])=>({id,entry,time:Date.parse(entry.time)}))
     .filter(({time})=>inRange(time)).sort((a,b)=>b.time-a.time).slice(0,60)
-    .map(({id,entry,time})=>`[${id}] ${dateTime(new Date(time))} | ${describeCare(entry)}${entry.note?` | ${singleLine(entry.note,100)}`:''}`)
+    .map(({id,entry,time})=>{
+      const endMs=feedingEndMs(entry)
+      const end=endMs===null?null:new Date(endMs)
+      const range=`${dateTime(new Date(time))}${end?`~${pad(end.getHours())}:${pad(end.getMinutes())}`:''}`
+      return `[${id}] ${range} | ${describeCare(entry)}${entry.note?` | ${singleLine(entry.note,100)}`:''}`
+    })
   const diary = liveEntries(state.diary).filter(([,entry])=>inRange(entry.created))
     .sort(([,a],[,b])=>b.created-a.created).slice(0,20)
     .map(([id,entry])=>`[${id}] ${dateTime(new Date(entry.created))} | ${entry.type} | ${singleLine(entry.text,120)}`)

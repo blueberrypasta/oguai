@@ -12,6 +12,7 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import './analytics.css'
+import { feedingDurationMin, feedingEndMs } from './lib/care'
 import { CareTrend } from './CareTrend'
 import { resolveAapGraphRef, summarizePerFeeding } from './lib/careTrend'
 import { FormulaComparison } from './FormulaComparison'
@@ -152,7 +153,8 @@ function formatFeedingMethodLabel(method: string): string {
 }
 
 function toBucketEventItem(entry: CareEntry, ms: number, index: number): BucketEventItem {
-  const timeText = formatLocalTimeHHMM(ms)
+  const endMs = feedingEndMs(entry)
+  const timeText = endMs === null ? formatLocalTimeHHMM(ms) : `${formatLocalTimeHHMM(ms)}~${formatLocalTimeHHMM(endMs)}`
   if (entry.kind === 'feeding') {
     const methodLabel = formatFeedingMethodLabel(entry.method)
     if (entry.method === 'formula' || entry.method === 'pumped') {
@@ -167,8 +169,8 @@ function toBucketEventItem(entry: CareEntry, ms: number, index: number): BucketE
         isMissing: !hasAmount,
       }
     }
-    const durationMin = entry.durationMin
-    const hasDuration = typeof durationMin === 'number' && Number.isFinite(durationMin) && durationMin > 0
+    const durationMin = feedingDurationMin(entry)
+    const hasDuration = durationMin !== undefined
     return {
       id: `${ms}-f-${index}`,
       ms,

@@ -1,4 +1,4 @@
-import type { CareEntry } from './care'
+import { feedingEndMs, type CareEntry } from './care'
 
 type Feeding = Extract<CareEntry, { kind: 'feeding' }>
 export type MixedBottle = { formula: Feeding; pumped: Feeding }
@@ -44,7 +44,16 @@ export function mixedBottleDetail({ formula, pumped }: MixedBottle): string {
   return `혼합 수유 ${ml(a + b)} · ${parts}`
 }
 
-export function groupBottleSessions<T extends CareEntry>(entries: readonly T[]): {entries: T[]; time: string; detail?: string}[] {
+export function sessionEndMs(entries: readonly CareEntry[]): number | null {
+  let latest: number | null = null
+  for (const entry of entries) {
+    const endMs = feedingEndMs(entry)
+    if (endMs !== null && (latest === null || endMs > latest)) latest = endMs
+  }
+  return latest
+}
+
+export function groupBottleSessions<T extends CareEntry>(entries: readonly T[]): {entries: T[]; time: string; endTime?: string; detail?: string}[] {
   const mixed = mixedBottles(entries)
   const byMinute = new Map<number, T[]>()
   for (const entry of entries) {
@@ -61,5 +70,8 @@ export function groupBottleSessions<T extends CareEntry>(entries: readonly T[]):
   return [...sessions, ...Array.from(byMinute, ([minute, group]) => ({
     entries: group, time: group.reduce((latest, item) => Date.parse(item.time) > Date.parse(latest) ? item.time : latest, group[0].time),
     detail: mixedBottleDetail(mixed.get(minute)!),
-  }))].sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
+  }))].map(session => {
+    const endMs = sessionEndMs(session.entries)
+    return endMs === null ? session : {...session,endTime:new Date(endMs).toISOString()}
+  }).sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
 }

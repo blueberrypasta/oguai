@@ -16,6 +16,7 @@ function GlanceCard({ kind, label, item }: { kind: 'mint' | 'amber' | 'blue'; la
         <>
           <div className="glance-time-row">
             <strong className="glance-time">{item.time}</strong>
+            {item.endTime && <span className="glance-end-time">~{item.endTime}</span>}
             {item.dateLabel && <span className="glance-date">{item.dateLabel}</span>}
           </div>
           <div className="glance-elapsed">{item.elapsed}</div>
@@ -53,7 +54,7 @@ export function Glance({ entries, now }: { entries: CareEntry[]; now: Date }) {
             <ul className="glance-list">
               {visible.map((item, i) => (
                 <li key={`${item.entry.time}-${item.kind}-${i}`} className="glance-row">
-                  <time className="glance-row-time" dateTime={item.entry.time}>{item.time}</time>
+                  <time className="glance-row-time" dateTime={item.entry.time}>{item.endTime ? `${item.time}~${item.endTime}` : item.time}</time>
                   <span className={`glance-cat glance-cat-${item.kind}`}>{item.category}</span>
                   <span className="glance-detail">{item.detail}</span>
                 </li>

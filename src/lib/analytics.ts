@@ -1,6 +1,6 @@
 export type AnalyticsPeriod = 'hour' | 'day' | 'week' | 'month'
 export type IntakeMetric = 'ml' | 'min' | 'count'
-import type { CareEntry } from './care'
+import { feedingDurationMin, type CareEntry } from './care'
 import { feedingMinute, mixedBottles } from './bottleSessions'
 
 export type { CareEntry }
@@ -345,8 +345,9 @@ function accumulateEntry(target: AnalyticsCounts, entry: CareEntry): void {
       return
     }
     target.breastCount += 1
-    if (isPositiveNum(entry.durationMin)) {
-      target.breastMin += entry.durationMin
+    const durationMin = feedingDurationMin(entry)
+    if (durationMin !== undefined) {
+      target.breastMin += durationMin
     } else {
       target.breastMissingCount += 1
     }

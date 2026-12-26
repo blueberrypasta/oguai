@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Config } from '@netlify/functions'
 import { z } from 'zod'
-import { careNote, diaperFields, feedingFields, isoTime, lastFeedingText, summarizeCare } from '../../src/lib/care'
+import { careNote, careSchema, diaperFields, feedingFields, isoTime, lastFeedingText, normalizeFeedingTimes, summarizeCare } from '../../src/lib/care'
 import { emptyState, liveEntries, nextStamp, savePumpEntry, saveTempEntry, type AppState } from '../../src/lib/merge'
 import { pumpSchema } from '../../src/lib/pumps'
 import { sleepKinds, summarizeSleep } from '../../src/lib/sleeps'
@@ -61,6 +61,10 @@ export function quickHandler(deps: Dependencies = defaults) {
         if (fever) speech = `${feverSpeech(fever)} ${speech}`
         return json({speech})
       }
+      const feeding = action.kind === 'feeding'
+        ? careSchema.safeParse(normalizeFeedingTimes({...action, time:action.time ?? now.toISOString(), source:'shortcut'}))
+        : undefined
+      if (feeding && !feeding.success) return json({error: feeding.error.issues[0].message}, 400)
       const id = randomUUID()
       let result: {id: string; status?: string} = {id}
       await deps.update(email, (state: AppState) => {
@@ -76,7 +80,7 @@ export function quickHandler(deps: Dependencies = defaults) {
           const {kind: _kind, time, ...fields} = action
           return saveTempEntry(state, id, {...fields, time: time ?? now.toISOString(), source: 'shortcut'})
         }
-        const value = {...action, time: action.time ?? now.toISOString(), source: 'shortcut' as const}
+        const value = feeding?.data ?? {...action, time: action.time ?? now.toISOString(), source: 'shortcut' as const}
         return {...state, care: {...state.care, [id]: {at: nextStamp(state), value}}}
       })
       return json({ok: true, ...result})

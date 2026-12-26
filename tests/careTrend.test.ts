@@ -99,3 +99,13 @@ it('summarizes mixed bottle totals and direct breastfeeding for side-by-side AAP
     missingSessions: 0, perFeedAvgMl: 90, breastCount: 1, breastMin: 12, isMixed: true,
   })
 })
+
+it('counts end-only direct feeding minutes in analytics and the daily comparison',()=>{
+  const now=new Date(2026,11,20,10)
+  const entries: CareEntry[]=[
+    {kind:'feeding',method:'breast_left',time:new Date(2026,11,20,8,45).toISOString(),
+      endTime:new Date(2026,11,20,9,2,30).toISOString()},
+  ]
+  assert.equal(buildAnalytics(entries,'hour',now).totals.breastMin,17.5)
+  assert.equal(summarizeDayBottles(entries,now,now).breastMin,17.5)
+})

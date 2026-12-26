@@ -1,4 +1,5 @@
 import { getIntakeCellState, round1, startOfLocalDay, toLocalDateInputValue, type AnalyticsPeriod, type BucketStats, type CareEntry } from './analytics'
+import { feedingDurationMin } from './care'
 import { groupBottleSessions } from './bottleSessions'
 import {
   AAP_FIRST_WEEK_MAX_ML,
@@ -264,7 +265,7 @@ export function summarizeDayBottles(entries: readonly CareEntry[], selectedDay: 
     }
   }
   const breasts = dayFeeds.filter(entry => entry.kind === 'feeding' && entry.method !== 'formula' && entry.method !== 'pumped')
-  const breastMin = breasts.reduce((sum, entry) => sum + (entry.kind === 'feeding' && isMeasuredAmount(entry.durationMin) ? entry.durationMin : 0), 0)
+  const breastMin = breasts.reduce((sum, entry) => sum + (entry.kind === 'feeding' ? feedingDurationMin(entry) ?? 0 : 0), 0)
   return {
     totalMl: round1(formulaMl + pumpedMl),
     formulaMl: round1(formulaMl),

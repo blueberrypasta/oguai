@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { careSchema,colorLabels,describeCare,lastFeedingText,maxCarePhotoLength,stripCarePhoto,summarizeCare,urineColorLabels,type CareEntry } from '../src/lib/care'
+import { careSchema,colorLabels,describeCare,feedingDurationMin,feedingEndMs,lastFeedingText,normalizeFeedingTimes,maxCarePhotoLength,stripCarePhoto,summarizeCare,urineColorLabels,type CareEntry } from '../src/lib/care'
 import { emptyState,isAppState,liveEntries,mergeAppState,nextStamp,replaceState,syncMaxBytes,syncPayloadTooLarge } from '../src/lib/merge'
-import { patchDiaper } from '../src/lib/record-edits'
+import { patchDiaper, patchFeeding } from '../src/lib/record-edits'
 
 const formula={kind:'feeding',method:'formula',time:'2026-12-13T07:10:00Z',amountMl:20,source:'gemini'} as const
 const diaper={kind:'diaper',diaperType:'both',color:'yellow',time:'2026-12-13T07:20:00Z',source:'mcp'} as const
@@ -97,4 +97,35 @@ test('diaper urineColor, expanded stool colors, photo validation, partial edits 
 
   assert.equal(syncPayloadTooLarge(emptyState()),false)
   assert.equal(syncPayloadTooLarge({big:'a'.repeat(syncMaxBytes)}),true)
+})
+
+test('feeding end validates the interval and preserves duration-only records',()=>{
+  const feeding={...formula,method:'breast_left' as const,endTime:'2026-12-13T07:20:36Z'}
+  assert.equal(feedingEndMs(feeding),Date.parse(feeding.endTime))
+  assert.equal(feedingDurationMin(feeding),10.6)
+  assert.equal(feedingDurationMin({...feeding,durationMin:9}),9)
+  assert.deepEqual(normalizeFeedingTimes(feeding),{...feeding,durationMin:10.6})
+  const legacy={...formula,durationMin:5}
+  assert.deepEqual(normalizeFeedingTimes(legacy),legacy)
+  assert.equal(feedingEndMs({...legacy,endTime:formula.time}),Date.parse(formula.time)+300_000)
+  assert.equal(feedingEndMs({...legacy,time:'invalid'}),null)
+  assert.equal(feedingEndMs(diaper),null)
+  assert.equal(describeCare(feeding),'모유 좌 20mL 10.6분')
+  assert.equal(summarizeCare([feeding],new Date('2026-12-13T08:00:00Z'),'UTC').breastMinutes,10.6)
+  assert.ok(careSchema.safeParse({...feeding,endTime:'2026-12-14T07:10:00Z'}).success)
+  for (const endTime of [formula.time,'2026-12-13T07:09:00Z','2026-12-14T07:10:01Z']) {
+    assert.equal(careSchema.safeParse({...feeding,endTime}).success,false)
+  }
+})
+
+test('feeding edits replace, clear, or discard an obsolete end time',()=>{
+  const endTime='2026-12-13T07:26:30Z'
+  const updated=patchFeeding({...formula,durationMin:5},{endTime})
+  assert.equal(updated.endTime,endTime)
+  assert.equal(updated.durationMin,16.5)
+  assert.equal(patchFeeding(updated,{endTime:null}).endTime,undefined)
+  assert.equal(patchFeeding(updated,{durationMin:12}).endTime,undefined)
+  assert.equal(patchFeeding(updated,{timeIso:endTime}).endTime,undefined)
+  assert.equal(patchFeeding(updated,{timeIso:'2026-12-12T07:10:00Z'}).endTime,undefined)
+  assert.equal(patchFeeding(updated,{timeIso:'2026-12-13T07:15:00Z'}).endTime,endTime)
 })

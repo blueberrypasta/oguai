@@ -1,10 +1,11 @@
-import { describeCare, type CareEntry } from './care'
+import { describeCare, feedingEndMs, type CareEntry } from './care'
 import { todayISO } from './leaps'
-import { feedingMinute, mixedBottleDetail, mixedBottles } from './bottleSessions'
+import { feedingMinute, mixedBottleDetail, mixedBottles, sessionEndMs } from './bottleSessions'
 
 export interface GlanceLast {
   entry: CareEntry
   time: string
+  endTime?: string
   dateLabel?: string
   elapsed: string
   detail: string
@@ -15,6 +16,7 @@ export interface GlanceTodayItem {
   kind: 'feeding' | 'stool' | 'pee'
   category: '수유' | '대변' | '소변'
   time: string
+  endTime?: string
   detail: string
 }
 
@@ -89,12 +91,14 @@ export function buildGlance(entries: CareEntry[], now: Date): GlanceData {
     }
   }
 
+  const endFields = (ms: number | null) => ms === null ? {} : {endTime:formatHHMM(new Date(ms))}
   const latest = valid.find(item => item.kind === 'feeding')
   const lastFeeding = toLast(latest)
   if (lastFeeding && latest) {
     const sameMinute = valid.filter(item => feedingMinute(item.ms) === feedingMinute(latest.ms))
     const pair = mixedBottles(sameMinute.map(item => item.entry)).get(feedingMinute(latest.ms))
     if (pair) lastFeeding.detail = mixedBottleDetail(pair)
+    Object.assign(lastFeeding,endFields(pair ? sessionEndMs([pair.formula,pair.pumped]) : feedingEndMs(latest.entry)))
   }
 
   return {
@@ -108,6 +112,7 @@ export function buildGlance(entries: CareEntry[], now: Date): GlanceData {
         kind: item.kind,
         category: item.kind === 'feeding' ? '수유' : item.kind === 'pee' ? '소변' : '대변',
         time: formatHHMM(item.date),
+        ...endFields(feedingEndMs(item.entry)),
         detail: formatCareDetail(item.entry),
       })),
   }

@@ -1,8 +1,8 @@
-import { useRef,useState,type FormEvent } from 'react'
+import { useId,useRef,useState,type FormEvent } from 'react'
 import { Camera,Image as ImageIcon,Trash2 } from 'lucide-react'
 import { compressedPhoto } from './lib/client'
 import { addDays,todayISO } from './lib/leaps'
-import { careSchema,colorLabels,colorSwatches,describeCare,diaperLabels,feedingLabels,lastFeedingText,sourceLabels,urineColorLabels,urineColorSwatches,type CareEntry,type CareSummary } from './lib/care'
+import { careSchema,colorLabels,colorSwatches,describeCare,diaperLabels,feedingDurationMin,feedingEndMs,feedingLabels,lastFeedingText,sourceLabels,urineColorLabels,urineColorSwatches,type CareEntry,type CareSummary } from './lib/care'
 import { Glance } from './Glance'
 import { PumpSection } from './PumpSection'
 import type { PumpEntry, PumpRecord } from './lib/pumps'
@@ -42,13 +42,18 @@ export const newFeeding=(method:Feeding['method']='formula'):Feeding=>({kind:'fe
 export const newDiaper=(diaperType:Diaper['diaperType']='pee'):Diaper=>({kind:'diaper',diaperType,time:new Date().toISOString(),source:'app'})
 
 export function CareForm({initial,editing,defaultTime,onSave}:CareFormProps) {
-  const [entry,setEntry]=useState(initial)
+  const [entry,setEntry]=useState(()=>{
+    const endMs=editing?feedingEndMs(initial):null
+    if (initial.kind!=='feeding' || endMs===null) return initial
+    return {...initial,endTime:new Date(endMs).toISOString(),durationMin:feedingDurationMin(initial)}
+  })
   const [time,setTime]=useState(()=>editing||defaultTime?localInput(defaultTime??initial.time):'')
   const [error,setError]=useState('')
   const [photoBusy,setPhotoBusy]=useState(false)
   const [photoError,setPhotoError]=useState('')
   const photoInputRef=useRef<HTMLInputElement>(null)
   const photoReqRef=useRef(0)
+  const endInputId=useId()
 
   async function handlePhotoSelect(file:File) {
     const reqId=++photoReqRef.current
@@ -73,11 +78,45 @@ export function CareForm({initial,editing,defaultTime,onSave}:CareFormProps) {
     setEntry(current=>current.kind==='diaper'?{...current,photo:undefined}:current)
   }
 
+  function resolveStart(value: string) {
+    if (editing && value===localInput(initial.time)) return initial.time
+    const date=value?new Date(value):new Date()
+    return Number.isFinite(+date)?date.toISOString():''
+  }
+
+  function updateStart(value: string) {
+    setTime(value)
+    if (entry.kind==='feeding' && entry.endTime) {
+      const durationMin=feedingDurationMin({...entry,time:resolveStart(value),durationMin:undefined})
+      if (durationMin!==undefined) setEntry({...entry,durationMin})
+    }
+  }
+
+  function updateEnd(value: string) {
+    if (entry.kind!=='feeding') return
+    const end=new Date(value)
+    const endTime=Number.isFinite(+end)?end.toISOString():undefined
+    const startInput=time||localInput(new Date().toISOString())
+    const durationMin=feedingDurationMin({...entry,time:resolveStart(startInput),endTime,durationMin:undefined})
+    if (endTime && !time) setTime(startInput)
+    setEntry({...entry,endTime,durationMin})
+  }
+
+  function updateDuration(durationMin: number | undefined) {
+    if (entry.kind!=='feeding') return
+    const startInput=time||localInput(new Date().toISOString())
+    const startMs=Date.parse(resolveStart(startInput))
+    const endTime=durationMin!==undefined && durationMin>0 && durationMin<=1440 && Number.isFinite(startMs)
+      ? new Date(startMs+Math.round(durationMin*60_000)).toISOString()
+      : undefined
+    if (endTime && !time) setTime(startInput)
+    setEntry({...entry,durationMin,endTime})
+  }
+
   function submit(event:FormEvent) {
     event.preventDefault()
     if (photoBusy) return
-    const date=time?new Date(time):new Date()
-    const resolvedTime=editing&&time===localInput(initial.time)?initial.time:Number.isFinite(date.getTime())?date.toISOString():''
+    const resolvedTime=resolveStart(time)
     const sanitized=entry.kind==='diaper'
       ? {
           ...entry,
@@ -88,7 +127,10 @@ export function CareForm({initial,editing,defaultTime,onSave}:CareFormProps) {
         }
       : {...entry,time:resolvedTime}
     const candidate=careSchema.safeParse(sanitized)
-    if (!candidate.success) {setError('시각, 용량 또는 소요시간을 확인해 주세요.');return}
+    if (!candidate.success) {
+      setError(candidate.error.issues.find(issue=>issue.path[0]==='endTime')?.message??'시각, 용량 또는 소요시간을 확인해 주세요.')
+      return
+    }
     onSave(candidate.data)
     setError('')
     setPhotoError('')
@@ -110,7 +152,7 @@ export function CareForm({initial,editing,defaultTime,onSave}:CareFormProps) {
         <label>용량 (mL)<input type="number" min="0.1" max="2000" step="any" inputMode="decimal" value={entry.amountMl??''}
           onChange={e=>setEntry({...entry,amountMl:e.target.value?e.target.valueAsNumber:undefined})}/></label>
         <label>소요시간 (분)<input type="number" min="0.1" max="1440" step="any" inputMode="decimal" value={entry.durationMin??''}
-          onChange={e=>setEntry({...entry,durationMin:e.target.value?e.target.valueAsNumber:undefined})}/></label>
+          onChange={e=>updateDuration(e.target.value?e.target.valueAsNumber:undefined)}/></label>
       </div>
     </>:<>
       <div className="filters care-chips" aria-label="기저귀 종류">
@@ -172,8 +214,16 @@ export function CareForm({initial,editing,defaultTime,onSave}:CareFormProps) {
         {photoError&&<p className="error" role="alert">{photoError}</p>}
       </div>
     </>}
-    <label>시각 {!time&&!editing&&<small>· 저장할 때 현재 시각</small>}<input type="datetime-local" value={time||(!editing?localInput(new Date().toISOString()):'')}
-      onChange={e=>setTime(e.target.value)}/></label>
+    <label>{entry.kind==='feeding'?'시작 시각':'시각'} {!time&&!editing&&<small>· 저장할 때 현재 시각</small>}<input type="datetime-local" value={time||(!editing?localInput(new Date().toISOString()):'')}
+      onChange={e=>updateStart(e.target.value)}/></label>
+    {entry.kind==='feeding'&&<div className="care-end-field">
+      <div className="care-end-head">
+        <label htmlFor={endInputId}>종료 시각 (선택)</label>
+        {entry.endTime&&<button type="button" className="secondary care-end-clear" aria-label="종료 시각 지우기" onClick={()=>updateEnd('')}>지우기</button>}
+      </div>
+      <input id={endInputId} type="datetime-local" value={entry.endTime?localInput(entry.endTime):''}
+        onChange={e=>updateEnd(e.target.value)}/>
+    </div>}
     <label>메모<input value={entry.note??''} maxLength={2000} onChange={e=>setEntry({...entry,note:e.target.value})}/></label>
     {error&&<p className="error" role="alert">{error}</p>}
     <button className="wide primary" disabled={photoBusy}>{photoBusy?'사진 처리 중…':editing?'수정 저장':entry.kind==='feeding'?'수유 기록':'기저귀 기록'}</button>
@@ -234,32 +284,36 @@ export function CareJournal({items,summary,quick,save,remove,weights=[],pumps=[]
       {!items.length&&<p className="empty">수유나 기저귀 기록을 남겨 보세요.</p>}
       {[...groups].map(([date,group])=><section className="stack" key={date}>
         <h3>{date===summary.date?'오늘':date===addDays(summary.date,-1)?'어제':date<summary.date?'이전 · '+date:date}</h3>
-        {group.map(([id,entry])=><article className="list-card care-card" key={id}>
-          <div className="spread"><small>{new Date(entry.time).toLocaleTimeString('ko-KR',{hour:'numeric',minute:'2-digit'})}
-            {entry.source&&<> · <span className="care-source">{sourceLabels[entry.source]}</span></>}</small>
-            <div className="button-row"><button className="secondary" onClick={()=>setEdit({id,entry})}>수정</button>
-              <button className="secondary" onClick={()=>setDeleting(id)}>삭제</button></div></div>
-          <h3>{describeCare(entry)}</h3>
-          {entry.kind==='diaper'&&(entry.urineColor||entry.color)&&<div className="care-color-tags">
-            {entry.urineColor&&<span className="care-color-tag">
-              <span className="color-swatch" style={{backgroundColor:urineColorSwatches[entry.urineColor]}} aria-hidden="true"/>
-              소변: {urineColorLabels[entry.urineColor]}
-            </span>}
-            {entry.color&&<span className="care-color-tag">
-              <span className="color-swatch" style={{backgroundColor:colorSwatches[entry.color]}} aria-hidden="true"/>
-              대변: {colorLabels[entry.color]}
-            </span>}
-          </div>}
-          {entry.note&&<p>{entry.note}</p>}
-          {entry.kind==='diaper'&&entry.photo&&<div className="care-photo-reveal">
-            <button type="button" className="secondary care-photo-toggle" aria-expanded={Boolean(revealedPhotos[id])}
-              onClick={()=>setRevealedPhotos(prev=>({...prev,[id]:!prev[id]}))}>
-              <ImageIcon size={15} aria-hidden="true"/>
-              {revealedPhotos[id]?'사진 숨기기':'사진 보기'}
-            </button>
-            {revealedPhotos[id]&&<img className="care-entry-photo" src={entry.photo} alt="기저귀 기록 사진"/>}
-          </div>}
-        </article>)}
+        {group.map(([id,entry])=>{
+          const endMs=feedingEndMs(entry)
+          const formatKo=(time: string|number)=>new Date(time).toLocaleTimeString('ko-KR',{hour:'numeric',minute:'2-digit'})
+          return <article className="list-card care-card" key={id}>
+            <div className="spread"><small>{formatKo(entry.time)}{endMs!==null&&` ~ ${formatKo(endMs)}`}
+              {entry.source&&<> · <span className="care-source">{sourceLabels[entry.source]}</span></>}</small>
+              <div className="button-row"><button className="secondary" onClick={()=>setEdit({id,entry})}>수정</button>
+                <button className="secondary" onClick={()=>setDeleting(id)}>삭제</button></div></div>
+            <h3>{describeCare(entry)}</h3>
+            {entry.kind==='diaper'&&(entry.urineColor||entry.color)&&<div className="care-color-tags">
+              {entry.urineColor&&<span className="care-color-tag">
+                <span className="color-swatch" style={{backgroundColor:urineColorSwatches[entry.urineColor]}} aria-hidden="true"/>
+                소변: {urineColorLabels[entry.urineColor]}
+              </span>}
+              {entry.color&&<span className="care-color-tag">
+                <span className="color-swatch" style={{backgroundColor:colorSwatches[entry.color]}} aria-hidden="true"/>
+                대변: {colorLabels[entry.color]}
+              </span>}
+            </div>}
+            {entry.note&&<p>{entry.note}</p>}
+            {entry.kind==='diaper'&&entry.photo&&<div className="care-photo-reveal">
+              <button type="button" className="secondary care-photo-toggle" aria-expanded={Boolean(revealedPhotos[id])}
+                onClick={()=>setRevealedPhotos(prev=>({...prev,[id]:!prev[id]}))}>
+                <ImageIcon size={15} aria-hidden="true"/>
+                {revealedPhotos[id]?'사진 숨기기':'사진 보기'}
+              </button>
+              {revealedPhotos[id]&&<img className="care-entry-photo" src={entry.photo} alt="기저귀 기록 사진"/>}
+            </div>}
+          </article>
+        })}
       </section>)}
     </section>
     {edit&&<Modal title="돌봄 기록 수정" close={()=>setEdit(null)}>

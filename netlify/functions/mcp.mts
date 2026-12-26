@@ -3,7 +3,7 @@ import type { Config } from '@netlify/functions'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { z } from 'zod'
-import { careDate,careNote,dateInZone,diaperFields,feedingFields,isoTime,stripCarePhoto,summarizeCare,type CareEntry } from '../../src/lib/care'
+import { careDate,careNote,careSchema,dateInZone,diaperFields,feedingDurationMin,feedingEndMs,feedingFields,isoTime,normalizeFeedingTimes,stripCarePhoto,summarizeCare,type CareEntry } from '../../src/lib/care'
 import { patchDiaper,patchDiary,patchFeeding } from '../../src/lib/record-edits'
 import { diaryFields,diaryPatchFields,recordId } from '../../src/lib/gemini'
 import { validDate,phase,leapDates,windows } from '../../src/lib/leaps'
@@ -23,7 +23,7 @@ const cors={
   'Cache-Control':'no-store',
 }
 const reply=(value:object)=>({content:[{type:'text' as const,text:JSON.stringify(value)}]})
-class MissingRecord extends Error {}
+class CareToolError extends Error {}
 const logged=(name:string)=>console.info('MCP tool called',{name})
 const entries=(state:AppState)=>liveEntries(state.care??{})
 const zone=(state:AppState,timeZone?:string)=>state.profile.value?.timeZone??timeZone??'UTC'
@@ -52,14 +52,14 @@ function serverFor(email:string) {
     try {
       await updateState(email,state=>{
         const updated=edit(state)
-        if (!updated) throw new MissingRecord(message)
+        if (!updated) throw new CareToolError(message)
         result=updated.result
         return updated.state
       })
       return reply(result)
     } catch(error) {
-      if (!(error instanceof MissingRecord)) throw error
-      return {isError:true,...reply({error:message,id})}
+      if (!(error instanceof CareToolError)) throw error
+      return {isError:true,...reply({error:error.message,id})}
     }
   }
   async function saveCare(entry:CareEntry) {
@@ -73,9 +73,12 @@ function serverFor(email:string) {
     const summary=summarizeCare(entries(state).map(([,entry])=>entry),now,zone(state,timeZone))
     // Return feeding statistics without exposing notes in the summary.
     const {lastFeeding,...totals}=summary
+    const endMs=lastFeeding?feedingEndMs(lastFeeding):null
+    const durationMin=lastFeeding?feedingDurationMin(lastFeeding):undefined
     const sleep=summarizeSleep(state.sleeps,now,zone(state,timeZone)),running=activeSleep(state.sleeps)
     const fever=feverAlert(state.temps,now)
-    return reply({...totals,lastFeeding:lastFeeding?{time:lastFeeding.time,method:lastFeeding.method,amountMl:lastFeeding.amountMl}:null,
+    return reply({...totals,lastFeeding:lastFeeding?{time:lastFeeding.time,method:lastFeeding.method,amountMl:lastFeeding.amountMl,
+      ...(endMs===null?{}:{endTime:new Date(endMs).toISOString(),...(durationMin===undefined?{}:{durationMin})})}:null,
       sleep:{...sleep,running:running?{id:running.id,kind:running.entry.kind,start:running.entry.start}:null},
       feverAlert:fever&&{
         latest:fever.latest&&{tempC:fever.latest.entry.tempC,fahrenheit:fever.latest.fahrenheit,status:fever.latest.status,statusLabel:tempStatusLabels[fever.latest.status],
@@ -101,10 +104,13 @@ function serverFor(email:string) {
   })
   server.registerTool('log_feeding',{
     description:'Append a completed feeding.',annotations:append,
-    inputSchema:{method:feedingFields.method,amount_ml:feedingFields.amountMl,duration_min:feedingFields.durationMin,time_iso:isoTime.optional(),note:careNote},
-  },async({method,amount_ml,duration_min,time_iso,note})=>{
+    inputSchema:{method:feedingFields.method,amount_ml:feedingFields.amountMl,duration_min:feedingFields.durationMin,time_iso:isoTime.optional(),end_time_iso:isoTime.optional(),note:careNote},
+  },async({method,amount_ml,duration_min,time_iso,end_time_iso,note})=>{
     logged('log_feeding')
-    return saveCare({kind:'feeding',method,amountMl:amount_ml,durationMin:duration_min,time:time_iso??new Date().toISOString(),note,source:'mcp'})
+    const candidate=careSchema.safeParse(normalizeFeedingTimes({kind:'feeding',method,amountMl:amount_ml,
+      durationMin:duration_min,time:time_iso??new Date().toISOString(),endTime:end_time_iso,note,source:'mcp'}))
+    if (!candidate.success) return {isError:true,...reply({error:candidate.error.issues[0].message})}
+    return saveCare(candidate.data)
   })
   server.registerTool('log_diaper',{
     description:'Append a completed diaper change.',annotations:append,
@@ -167,11 +173,14 @@ function serverFor(email:string) {
   server.registerTool('update_feeding',{
     description:'Update a feeding by its record ID.',annotations:edit,
     inputSchema:{id:recordId,method:feedingFields.method.optional(),amount_ml:feedingFields.amountMl.nullable(),
-      duration_min:feedingFields.durationMin.nullable(),time_iso:isoTime.optional(),note:careNote.nullable()},
-  },async({id,method,amount_ml,duration_min,time_iso,note})=>mutate('update_feeding',id,'수정할 수유 기록을 찾을 수 없어요.',state=>{
+      duration_min:feedingFields.durationMin.nullable(),time_iso:isoTime.optional(),end_time_iso:isoTime.nullable().optional(),note:careNote.nullable()},
+  },async({id,method,amount_ml,duration_min,time_iso,end_time_iso,note})=>mutate('update_feeding',id,'수정할 수유 기록을 찾을 수 없어요.',state=>{
     const prior=state.care?.[id]?.value
     if (prior?.kind!=='feeding') return
-    const updated=patchFeeding(prior,{method,amountMl:amount_ml,durationMin:duration_min,timeIso:time_iso,note})
+    const candidate=careSchema.safeParse(patchFeeding(prior,{method,amountMl:amount_ml,durationMin:duration_min,
+      timeIso:time_iso,endTime:end_time_iso,note}))
+    if (!candidate.success) throw new CareToolError(candidate.error.issues[0].message)
+    const updated=candidate.data
     return {state:{...state,care:{...state.care,[id]:{at:nextStamp(state),value:updated}}},result:{id,...updated}}
   }))
   server.registerTool('update_diaper',{

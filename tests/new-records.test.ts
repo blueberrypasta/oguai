@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { careSchema, summarizeCare, type CareEntry } from '../src/lib/care'
+import { quickHandler } from '../netlify/functions/quick.mts'
+import { applyAssistantRecords } from '../src/lib/assistant-records'
 import { buildBabyContext } from '../src/lib/context'
 import { averageFeedingGap, babyDay, formatMinutes } from '../src/lib/daily'
 import { groupBottleSessions } from '../src/lib/bottleSessions'
@@ -169,4 +171,53 @@ test('stopping concurrent offline timers keeps completed entries and ignores a s
   assert.equal(stopped.sleeps?.first.value?.note, '기존 메모')
   assert.equal(stopped.sleeps?.second.value?.note, '깸')
   assert.equal(stopped.sleeps?.completed.value?.end, at('09:15'))
+})
+
+test('mixed bottle sessions use the latest end and assistant context includes the range',()=>{
+  const start=new Date(2026,11,20,9,40)
+  const end=new Date(2026,11,20,9,56)
+  const formula={kind:'feeding',method:'formula',time:start.toISOString(),endTime:end.toISOString()} as const
+  const pumped={kind:'feeding',method:'pumped',time:start.toISOString(),durationMin:7} as const
+  const sessions=groupBottleSessions([formula,pumped])
+  assert.equal(sessions.length,1)
+  assert.equal(sessions[0].endTime,end.toISOString())
+  const now=new Date(2026,11,20,10)
+  const state={...emptyState(),care:{formula:{at:1,value:formula}}}
+  assert.match(buildBabyContext(state,now,'',phase(''),summarizeCare([formula],now)),/09:40~09:56/)
+})
+
+test('Gemini validates feeding end edits before changing state',()=>{
+  const timeIso=at('09:00'), endTimeIso=at('09:18')
+  const logged=applyAssistantRecords(emptyState(),[{action:'log_feeding',method:'breast_left',timeIso,endTimeIso}],0)
+  const [id,record]=Object.entries(logged.state.care??{})[0]
+  assert.equal(record.value?.kind==='feeding' && record.value.durationMin,18)
+  const rejected=applyAssistantRecords(logged.state,[{action:'update_feeding',id,endTimeIso:timeIso}],0)
+  assert.equal(rejected.state,logged.state)
+  const edited=applyAssistantRecords(logged.state,[{action:'update_feeding',id,endTimeIso:at('09:25')}],0)
+  const value=edited.state.care?.[id].value
+  assert.equal(value?.kind==='feeding' && value.durationMin,25)
+})
+
+test('Quick API normalizes feeding ends and rejects invalid ranges before writing',async()=>{
+  let state=emptyState(), writes=0
+  const handler=quickHandler({
+    resolve:async()=> ['parent','example.test'].join(String.fromCharCode(64)),
+    now:()=>now,
+    read:async()=>null,
+    update:async(_email,update)=>{
+      writes++
+      state=update(state)
+      return {data:state,updatedAt:now.toISOString(),timeZone:'UTC'}
+    },
+  })
+  const send=(endTime:string)=>handler(new Request('https://example.test/api/quick',{
+    method:'POST',headers:{Authorization:`Bearer agk_${'a'.repeat(43)}`},
+    body:JSON.stringify({kind:'feeding',method:'breast_right',time:at('09:30'),endTime}),
+  }))
+  assert.equal((await send(at('09:00'))).status,400)
+  assert.equal(writes,0)
+  assert.equal((await send(at('09:42'))).status,200)
+  assert.equal(writes,1)
+  const value=Object.values(state.care??{})[0].value
+  assert.equal(value?.kind==='feeding' && value.durationMin,12)
 })
