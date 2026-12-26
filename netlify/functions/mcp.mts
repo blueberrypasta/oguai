@@ -7,9 +7,10 @@ import { careDate,careNote,careSchema,dateInZone,diaperFields,feedingDurationMin
 import { patchDiaper,patchDiary,patchFeeding } from '../../src/lib/record-edits'
 import { diaryFields,diaryPatchFields,recordId } from '../../src/lib/gemini'
 import { validDate,phase,leapDates,windows } from '../../src/lib/leaps'
-import { emptyState,liveEntries,nextStamp,saveTempEntry,type AppState } from '../../src/lib/merge'
-import { sleepKinds,summarizeSleep,activeSleep } from '../../src/lib/sleeps'
-import { feverAlert,tempFields,tempStatusLabels,isValidTempEntry } from '../../src/lib/temps'
+import { deletePumpEntry,deleteSleepEntry,deleteTempEntry,emptyState,liveEntries,nextStamp,savePumpEntry,saveSleepEntry,saveTempEntry,type AppState } from '../../src/lib/merge'
+import { sleepKinds,sleepSchema,summarizeSleep,activeSleep } from '../../src/lib/sleeps'
+import { pumpSchema } from '../../src/lib/pumps'
+import { feverAlert,tempFields,tempSchema,tempStatusLabels,isValidTempEntry } from '../../src/lib/temps'
 import { applySleepAction } from '../lib/sleep-action.mts'
 import { leaps } from '../../src/data/leaps'
 import { resolveMcpBearer } from '../lib/mcp-auth.mts'
@@ -25,6 +26,11 @@ const cors={
 const reply=(value:object)=>({content:[{type:'text' as const,text:JSON.stringify(value)}]})
 class CareToolError extends Error {}
 const logged=(name:string)=>console.info('MCP tool called',{name})
+function optionalPatch<T>(value:T|null|undefined,prior:T|undefined):T|undefined {
+  return value===undefined?prior:value??undefined
+}
+const pumpTime=isoTime.refine(time=>Date.parse(time)<=Date.now(),'미래 시각은 기록할 수 없어요.')
+const careKinds = ['feeding','diaper','pumping','sleep','temperature'] as const
 const entries=(state:AppState)=>liveEntries(state.care??{})
 const zone=(state:AppState,timeZone?:string)=>state.profile.value?.timeZone??timeZone??'UTC'
 function leapStatus(state:AppState,now:Date,timeZone?:string) {
@@ -90,15 +96,20 @@ function serverFor(email:string) {
       ...leapStatus(state,now,timeZone)})
   })
   server.registerTool('list_care_logs',{
-    description:'Read recent care or growth journal entries.',
+    description:'Read recent care or growth journal entries. Select pumping, sleep, or temperature explicitly. The default all includes feeding, diaper, and diary.',
     annotations:readOnly,
-    inputSchema:{limit:z.number().int().min(1).max(50).default(20),kind:z.enum(['all','feeding','diaper','diary']).default('all'),date:careDate.optional()},
+    inputSchema:{limit:z.number().int().min(1).max(50).default(20),kind:z.enum(['all',...careKinds,'diary']).default('all'),date:careDate.optional()},
   },async({limit,kind,date})=>{
     logged('list_care_logs')
     const {data:state,timeZone}=await read()
     const care=entries(state).map(([id,entry])=>({id,...stripCarePhoto(entry)}))
     const diary=liveEntries(state.diary).map(([id,{photo:_,...entry}])=>({id,...entry,kind:'diary' as const,time:new Date(entry.created).toISOString()}))
-    const logs=[...care,...diary].filter(item=>(kind==='all'||item.kind===kind)&&(!date||dateInZone(new Date(item.time),zone(state,timeZone))===date))
+    const pumps=liveEntries(state.pumps??{}).map(([id,entry])=>({id,...entry,kind:'pumping' as const}))
+    const sleeps=liveEntries(state.sleeps??{}).map(([id,{kind:sleepKind,...entry}])=>({id,...entry,kind:'sleep' as const,sleepKind,time:entry.start}))
+    const temps=liveEntries(state.temps??{}).map(([id,entry])=>({id,...entry,kind:'temperature' as const}))
+    const byKind={pumping:pumps,sleep:sleeps,temperature:temps}
+    const logs=(kind in byKind ? byKind[kind as keyof typeof byKind] : [...care,...diary])
+      .filter(item=>(kind==='all'||item.kind===kind)&&(!date||dateInZone(new Date(item.time),zone(state,timeZone))===date))
       .sort((a,b)=>Date.parse(b.time)-Date.parse(a.time)||a.id.localeCompare(b.id)).slice(0,limit)
     return reply({logs})
   })
@@ -118,6 +129,16 @@ function serverFor(email:string) {
   },async({type,urine_color,color,time_iso,note})=>{
     logged('log_diaper')
     return saveCare({kind:'diaper',diaperType:type,urineColor:type==='poop'?undefined:urine_color,color:type==='pee'?undefined:color,time:time_iso??new Date().toISOString(),note,source:'mcp'})
+  })
+  server.registerTool('log_pumping',{
+    description:'Append a pumping session with optional total amount in mL and side.',annotations:append,
+    inputSchema:{amount_ml:pumpSchema.shape.amountMl,side:pumpSchema.shape.side,time_iso:pumpTime.optional(),note:careNote},
+  },async({amount_ml,side,time_iso,note})=>{
+    logged('log_pumping')
+    const id=randomUUID()
+    const entry=pumpSchema.parse({time:time_iso??new Date().toISOString(),amountMl:amount_ml,side,note})
+    await updateState(email,state=>savePumpEntry(state,id,entry))
+    return reply({id,kind:'pumping',...entry})
   })
   server.registerTool('log_temperature',{
     description:'Append a body temperature reading in °C and/or a fever medicine dose (e.g. 타이레놀 2.5ml). Provide tempC, medicine, or both.',annotations:append,
@@ -193,6 +214,43 @@ function serverFor(email:string) {
     const updated=patchDiaper(prior,{diaperType:type,urineColor:urine_color,color,timeIso:time_iso,note})
     return {state:{...state,care:{...state.care,[id]:{at:nextStamp(state),value:updated}}},result:{id,...stripCarePhoto(updated)}}
   }))
+  server.registerTool('update_pumping',{
+    description:'Update a pumping session. Use null to clear optional fields.',annotations:edit,
+    inputSchema:{id:recordId,amount_ml:pumpSchema.shape.amountMl.nullable(),side:pumpSchema.shape.side.nullable(),
+      time_iso:pumpTime.optional(),note:careNote.nullable()},
+  },async({id,amount_ml,side,time_iso,note})=>mutate('update_pumping',id,'수정할 유축 기록을 찾을 수 없어요.',state=>{
+    const prior=state.pumps?.[id]?.value
+    if (!prior) return
+    const entry=pumpSchema.parse({...prior,time:time_iso??prior.time,amountMl:optionalPatch(amount_ml,prior.amountMl),
+      side:optionalPatch(side,prior.side),note:optionalPatch(note,prior.note)})
+    return {state:savePumpEntry(state,id,entry),result:{id,kind:'pumping',...entry}}
+  }))
+  server.registerTool('update_sleep',{
+    description:'Update a sleep by record ID. Set end to finish a running timer.',annotations:edit,
+    inputSchema:{id:recordId,sleepKind:z.enum(sleepKinds).optional(),start:isoTime.optional(),end:isoTime.optional(),note:careNote.nullable()},
+  },async({id,sleepKind,start,end,note})=>mutate('update_sleep',id,'수정할 수면 기록을 찾을 수 없어요.',state=>{
+    const prior=state.sleeps?.[id]?.value
+    if (!prior) return
+    const candidate=sleepSchema.safeParse({...prior,kind:sleepKind??prior.kind,start:start??prior.start,
+      end:end??prior.end,note:optionalPatch(note,prior.note)})
+    if (!candidate.success) throw new CareToolError('수면 시작·종료 시각을 확인해 주세요.')
+    const entry=candidate.data
+    return {state:saveSleepEntry(state,id,entry),result:{id,...entry,kind:'sleep',sleepKind:entry.kind,time:entry.start}}
+  }))
+  server.registerTool('update_temperature',{
+    description:'Update temperature or medicine by record ID. Use null to clear optional fields.',annotations:edit,
+    inputSchema:{id:recordId,tempC:tempFields.tempC.nullable(),method:tempFields.method.nullable(),
+      medicine:tempFields.medicine.nullable(),dose:tempFields.dose.nullable(),time:isoTime.optional(),note:careNote.nullable()},
+  },async({id,tempC,method,medicine,dose,time,note})=>mutate('update_temperature',id,'수정할 체온 기록을 찾을 수 없어요.',state=>{
+    const prior=state.temps?.[id]?.value
+    if (!prior) return
+    const candidate=tempSchema.safeParse({...prior,time:time??prior.time,tempC:optionalPatch(tempC,prior.tempC),
+      method:optionalPatch(method,prior.method),medicine:optionalPatch(medicine,prior.medicine),
+      dose:optionalPatch(dose,prior.dose),note:optionalPatch(note,prior.note)})
+    if (!candidate.success) throw new CareToolError('체온·약 정보를 확인해 주세요.')
+    const entry=candidate.data
+    return {state:saveTempEntry(state,id,entry),result:{id,kind:'temperature',...entry}}
+  }))
   server.registerTool('update_diary',{
     description:'Update a growth journal entry by its record ID.',annotations:edit,inputSchema:{id:recordId,...diaryPatchFields},
   },async({id,...patch})=>mutate('update_diary',id,'수정할 일기를 찾을 수 없어요.',state=>{
@@ -203,11 +261,21 @@ function serverFor(email:string) {
     return {state:{...state,diary:{...state.diary,[id]:{at:nextStamp(state),value:updated}}},result:{id,updated:true,type,leap,title,text}}
   }))
   server.registerTool('delete_care_log',{
-    description:'Delete a care record by its record ID.',annotations:remove,inputSchema:{id:recordId},
-  },async({id})=>mutate('delete_care_log',id,'삭제할 돌봄 기록을 찾을 수 없어요.',state=>{
+    description:'Delete a care record by its record ID.',annotations:remove,inputSchema:{id:recordId,kind:z.enum(careKinds).optional()},
+  },async({id,kind})=>mutate('delete_care_log',id,'삭제할 돌봄 기록을 찾을 수 없어요.',state=>{
     const prior=state.care?.[id]?.value
-    if (!prior) return
-    return {state:{...state,care:{...state.care,[id]:{at:nextStamp(state),value:null}}},result:{id,deleted:true,kind:prior.kind}}
+    const matches=[
+      ...(prior&&(!kind||kind===prior.kind)?[{kind:prior.kind,remove:()=>({...state,care:{...state.care,[id]:{at:nextStamp(state),value:null}}})}]:[]),
+      ...([
+        ['pumping',state.pumps,deletePumpEntry],
+        ['sleep',state.sleeps,deleteSleepEntry],
+        ['temperature',state.temps,deleteTempEntry],
+      ] as const).flatMap(([type,map,remove])=>map?.[id]?.value&&(!kind||kind===type)?[{kind:type,remove:()=>remove(state,id)}]:[]),
+    ]
+    if (matches.length>1) throw new CareToolError('같은 ID의 기록이 여러 종류에 있어요. 종류를 지정해 주세요.')
+    const [match]=matches
+    if (!match) return
+    return {state:match.remove(),result:{id,deleted:true,kind:match.kind}}
   }))
   server.registerTool('delete_diary',{
     description:'Delete a growth journal entry by its record ID.',annotations:remove,inputSchema:{id:recordId},

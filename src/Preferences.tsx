@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Avatar,Modal } from './views'
 import { compressedPhoto,download,logout,oauthLogin } from './lib/client'
+import { exportCareCsv } from './lib/exportCsv'
 import { validDate } from './lib/leaps'
 import { emptyProfile,isAppState,mergeAppState,type AppState,type Profile } from './lib/merge'
 type Props={profile:Profile;saveProfile:(p:Profile)=>void;close:()=>void;ready:boolean;account:{email:string;identity:boolean;google:boolean}|null;sync:()=>void;syncStatus:string;last:string;dark:boolean;setDark:(v:boolean)=>void;state:AppState;importState:(state:AppState,overwrite:boolean)=>void;calendar:()=>void;openMcp:()=>void;inline?:boolean}
@@ -10,6 +11,14 @@ export function Preferences({profile,saveProfile,close,ready,account,sync,syncSt
   const [notice,setNotice]=useState('')
   const [photoBusy,setPhotoBusy]=useState(false)
   const [incoming,setIncoming]=useState<AppState|null>(null)
+  const [csvFrom,setCsvFrom]=useState('')
+  const [csvTo,setCsvTo]=useState('')
+  const csvRangeError=(csvFrom&&!validDate(csvFrom))||(csvTo&&!validDate(csvTo))||(csvFrom&&csvTo&&csvFrom>csvTo)
+  function downloadCareCsv() {
+    if (csvRangeError) return
+    const timeZone=profile.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone
+    download('오구아이-돌봄기록.csv',exportCareCsv(state,{from:csvFrom,to:csvTo,timeZone}),'text/csv;charset=utf-8')
+  }
   function applyBackup(backup:AppState,overwrite:boolean) {
     const profileRecord=(overwrite?backup:mergeAppState(state,backup)).profile
     importState(backup,overwrite)
@@ -44,6 +53,10 @@ export function Preferences({profile,saveProfile,close,ready,account,sync,syncSt
     <section className="setting-block mcp-link"><h3>내 AI 연결</h3><p>ChatGPT·Claude에 연결해 말로 기록하고 물어보세요.</p><button type="button" className="secondary" onClick={openMcp}>내 AI 연결 열기</button></section>
     <details className="extras"><summary>화면 및 백업</summary><section className="setting-block form"><h3>화면과 데이터</h3><label className="spread toggle-label">다크 모드<input type="checkbox" checked={dark} onChange={e=>setDark(e.target.checked)}/></label>
       <div className="button-row"><button className="secondary" onClick={()=>download('오구아이-백업.json',JSON.stringify(state,null,2),'application/json')}>JSON 백업</button><button className="secondary" disabled={!validDate(profile.due)} onClick={calendar}>.ics 내보내기</button></div>
+      <label>CSV 시작 날짜 (선택)<input type="date" value={csvFrom} onChange={e=>setCsvFrom(e.target.value)}/></label>
+      <label>CSV 종료 날짜 (선택)<input type="date" value={csvTo} onChange={e=>setCsvTo(e.target.value)}/></label>
+      {csvRangeError&&<p role="alert">CSV 시작·종료 날짜를 확인해 주세요.</p>}
+      <div className="button-row"><button type="button" className="secondary" disabled={Boolean(csvRangeError)} onClick={downloadCareCsv}>돌봄 기록 CSV 내보내기</button></div>
       <label>JSON 불러오기<input type="file" accept=".json,application/json" onChange={async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try {if(file.size>12_000_000)throw new Error();const x=JSON.parse(await file.text());if(!isAppState(x))throw new Error();setIncoming(x);setError('')}catch{setIncoming(null);setError('오구아이(또는 아기결) JSON 백업 파일을 선택해 주세요.')}}}/></label>
       {incoming&&<div className="import-choice"><p>병합하면 최신 기록을 유지해요. 덮어쓰면 현재 기록이 백업 내용으로 바뀌어요.</p><div className="button-row">{['병합','덮어쓰기'].map((label,i)=><button key={label} className="secondary" onClick={()=>applyBackup(incoming,i===1)}>{label}</button>)}</div></div>}
     </section>

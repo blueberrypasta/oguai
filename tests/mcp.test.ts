@@ -133,7 +133,8 @@ test('MCP SDK initialize, list and care calls work over HTTP and share the app B
   const {tools}=await client.listTools()
   assert.deepEqual(tools.map(tool=>tool.name).sort(),[
     'delete_care_log','delete_diary','get_leap_status','get_today_summary','list_care_logs',
-    'log_diaper','log_diary','log_feeding','log_sleep','log_temperature','update_diaper','update_diary','update_feeding',
+    'log_diaper','log_diary','log_feeding','log_pumping','log_sleep','log_temperature','update_diaper','update_diary','update_feeding',
+    'update_pumping','update_sleep','update_temperature',
   ])
   assert.equal(tools.find(tool=>tool.name==='get_today_summary')?.annotations?.readOnlyHint,true)
   for (const name of ['update_feeding','update_diaper','update_diary']) {
@@ -627,4 +628,64 @@ test('MCP saves valid feeding ends, returns them in summaries, and rejects inval
   toolResult(await client.callTool({name:'update_feeding',arguments:{id:saved.id,end_time_iso:null,duration_min:null}}))
   const cleared=toolResult(await client.callTool({name:'get_today_summary'}))
   assert.deepEqual(cleared.lastFeeding,{time:time_iso,method:'breast_left'})
+})
+
+test('MCP validates, lists, edits and tombstones pumping, sleep and temperature records',async t=>{
+  blobsFixture(t)
+  const {client}=await startMcpServer(t,(await keyForTest()).key)
+  const call=(name:string,args:Record<string,unknown>={})=>client.callTool({name,arguments:args})
+  const start='2024-01-02T01:00:00Z', end='2024-01-02T02:00:00Z'
+  const pump=toolResult(await call('log_pumping',{amount_ml:0,side:'left',time_iso:start,note:'  메모  '}))
+  assert.deepEqual({...pump,id:undefined},{id:undefined,kind:'pumping',time:start,amountMl:0,side:'left',note:'메모'})
+  const sleep=toolResult(await call('log_sleep',{action:'log',start,end}))
+  const temp=toolResult(await call('log_temperature',{tempC:30,time:start}))
+  const tempEdit=toolResult(await call('update_temperature',{id:temp.id,tempC:45,method:'ear'}))
+  assert.equal(tempEdit.tempC,45)
+  assert.equal(tempEdit.method,'ear')
+  assert.equal((await call('update_temperature',{id:temp.id,tempC:null})).isError,true)
+  assert.equal((await call('update_temperature',{id:temp.id,tempC:45.1})).isError,true)
+  const medication=toolResult(await call('update_temperature',{id:temp.id,tempC:null,medicine:'샘플',dose:'1 mL'}))
+  assert.equal(medication.tempC,undefined)
+  assert.equal(medication.medicine,'샘플')
+
+  const pumpEdit=toolResult(await call('update_pumping',{id:pump.id,amount_ml:2000,side:'both',note:null}))
+  assert.equal(pumpEdit.amountMl,2000)
+  assert.equal(pumpEdit.side,'both')
+  assert.equal(pumpEdit.note,undefined)
+  for (const input of [{amount_ml:-1},{amount_ml:2001},{side:'invalid'},{time_iso:'invalid'},
+    {time_iso:'2099-01-01T01:00:00Z'},{note:'a'.repeat(2001)}]) {
+    assert.equal((await call('log_pumping',input)).isError,true)
+  }
+  assert.equal((await call('update_pumping',{id:sleep.id,amount_ml:50})).isError,true)
+  assert.equal((await call('update_sleep',{id:sleep.id,start:end})).isError,true)
+  assert.equal(toolResult(await call('update_sleep',{id:sleep.id,sleepKind:'night',note:'수정'})).sleepKind,'night')
+
+  const all=toolResult(await call('list_care_logs',{date:'2024-01-02'})).logs
+  assert.deepEqual(all,[])
+  for (const [kind,id] of [['pumping',pump.id],['sleep',sleep.id],['temperature',temp.id]]) {
+    const {logs}=toolResult(await call('list_care_logs',{kind,date:'2024-01-02',limit:1}))
+    assert.equal(logs.length,1)
+    assert.equal(logs[0].id,id)
+    assert.equal(logs[0].time,start)
+    assert.deepEqual(toolResult(await call('list_care_logs',{kind,date:'2024-01-01'})).logs,[])
+    assert.equal((await call('delete_care_log',{id,kind:'feeding'})).isError,true)
+    assert.deepEqual(toolResult(await call('delete_care_log',{id})),{id,kind,deleted:true})
+    assert.equal((await call('delete_care_log',{id})).isError,true)
+  }
+  assert.deepEqual(toolResult(await call('list_care_logs')).logs,[])
+})
+
+test('MCP requires a kind to delete when record IDs collide across collections',async t=>{
+  const {blobs}=blobsFixture(t)
+  const {client}=await startMcpServer(t,(await keyForTest()).key)
+  const id='shared-record',time='2024-01-02T01:00:00Z'
+  const state={...emptyState(),care:{[id]:{at:1,value:{kind:'diaper',diaperType:'pee',time}}},
+    pumps:{[id]:{at:1,value:{time,amountMl:0}}}}
+  assert.equal((await sync(jsonRequest('/api/sync',state,'PUT'))).status,200)
+  const call=(args:Record<string,string>)=>client.callTool({name:'delete_care_log',arguments:args})
+  assert.equal((await call({id})).isError,true)
+  assert.equal(toolResult(await call({id,kind:'pumping'})).kind,'pumping')
+  const stored=[...blobs.values()].map(blob=>JSON.parse(blob.value)).find(value=>value.data?.care?.[id])
+  assert.equal(stored.data.pumps[id].value,null)
+  assert.equal(stored.data.care[id].value.kind,'diaper')
 })

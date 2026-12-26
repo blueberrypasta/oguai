@@ -118,6 +118,7 @@ export function PumpSection({
     const trimmedNote = noteInput.trim()
     const entry: PumpEntry = {
       time: resolvedTime,
+      ...(formMode.kind === 'edit' ? { side: formMode.initialEntry.side } : {}),
       ...(amountResult.value !== undefined ? { amountMl: amountResult.value } : {}),
       ...(trimmedNote ? { note: trimmedNote } : {}),
     }

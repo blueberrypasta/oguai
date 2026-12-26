@@ -6,14 +6,26 @@
 
 ## 주요 기능
 
-- **오늘 돌봄 타임라인**: 분유·유축·직수(혼합 젖병 자동 합산), 기저귀(소변/대변 색·사진), 수면 타이머, 유축, 체온·해열제 기록 및 다음 수유 참고선
+- **오늘 돌봄 타임라인**: 분유·유축·직수(혼합 젖병 자동 합산, 선택 수유 종료 시각 `endTime`), 기저귀(소변/대변 색·사진), 수면 타이머, 유축, 체온·해열제 기록 및 다음 수유 참고선
 - **분석 & AAP 참고 비교**: 하루·1주·8주·1년 돌봄 추세, 24시간 패턴 시계, 체중 기반 AAP 분유·젖병 참고 비교
 - **성장·발달 & 예방·검진**: 출산예정일 기준 10단계 발달 동화 타임라인, 미국 CDC / 한국 NIP 예방접종·선별검사·정기검진 체크리스트, 키·몸무게 기록, 이유식 관리
-- **멀티 기기 동기화**: Netlify Identity(Google 로그인) + Netlify Blobs 기반 계정별 동기화, JSON 백업/복원, `.ics` 캘린더 내보내기
+- **멀티 기기 동기화**: Netlify Identity(Google 로그인) + Netlify Blobs 기반 계정별 동기화, JSON 백업/복원, 돌봄 기록 CSV 내보내기, `.ics` 캘린더 내보내기
 - **외부 AI & 자동화 연동**:
   - **원격 MCP 서버 (`/mcp`)**: OAuth 2.1 (PKCE + DCR) 및 `agk_` 연결 키 지원 — ChatGPT, Claude 등에서 말로 기록·조회
   - **Siri 단축어 (`/api/quick`)**: `Authorization: Bearer agk_...` 헤더로 빠른 기록 및 오늘 요약 음성 읽기
   - **앱 내 AI / 음성 (`/api/gemini`, `/api/stt`, `/api/tts`)**: 선택적으로 본인의 `GEMINI_API_KEY`를 설정해 사용
+
+### MCP 도구
+
+- 조회: `get_today_summary`, `get_leap_status`, `list_care_logs` (최대 50건, 날짜와 수유·기저귀·유축·수면·체온·일기 종류 필터). 기본 `all`은 기존과 같이 수유·기저귀·일기를 반환합니다.
+- 기록: `log_feeding`, `log_diaper`, `log_pumping`, `log_sleep`, `log_temperature`, `log_diary`.
+- 수정: `update_feeding`, `update_diaper`, `update_pumping`, `update_sleep`, `update_temperature`, `update_diary`.
+- 삭제: `delete_care_log` (돌봄 5종), `delete_diary` (일기).
+- 수유 기록·수정에서 선택 입력 `end_time_iso`를 사용합니다. 종료 시각은 시작 이후 24시간 이내입니다.
+
+### 돌봄 기록 CSV
+
+설정의 **화면 및 백업**에서 수유·기저귀·유축·수면·체온 기록을 CSV로 저장할 수 있습니다. 날짜를 비우면 전체 기록을 내보내고, 날짜를 지정하면 기록 시작일 기준으로 해당 날짜를 포함합니다. CSV는 UTF-8 BOM을 포함합니다.
 
 ## 로컬 개발
 

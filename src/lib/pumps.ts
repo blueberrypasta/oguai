@@ -16,8 +16,11 @@ export const NEXT_PUMP_MS = NEXT_PUMP_HOURS * 60 * 60 * 1000
 
 export type PumpMetric = 'ml' | 'count'
 
+export const pumpSides = ['left', 'right', 'both'] as const
+
 export interface PumpEntry {
   time: string
+  side?: typeof pumpSides[number]
   amountMl?: number
   note?: string
 }
@@ -86,6 +89,7 @@ export interface PumpHomeSummary {
 export const pumpSchema = z
   .object({
     time: isoTime,
+    side: z.enum(pumpSides).optional(),
     amountMl: z.number().finite().min(0).max(MAX_PUMP_ML).optional(),
     note: careNote,
   })
