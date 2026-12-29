@@ -1,3 +1,5 @@
+import { HomeGuide } from './HomeGuide'
+import { monthsOld } from './lib/home'
 import { useState } from 'react'
 import { addDays, todayISO } from './lib/leaps'
 import { deleteFoodStockItem, deleteSolidEntry, liveEntries, saveFoodStockItem, saveSolidEntry, type AppState } from './lib/merge'
@@ -68,14 +70,14 @@ function SolidForm({entry, day, now, save}: {entry?: SolidEntry; day: string; no
   </form>
 }
 
-export function Solids({state, now, change}: {state: AppState; now: Date; change: (update: (current: AppState) => AppState) => void}) {
+export function Solids({state, now, change, initial}: {initial?: {date:string;add:boolean}|null; state: AppState; now: Date; change: (update: (current: AppState) => AppState) => void}) {
   const today = todayISO(now)
-  const [picked, pick] = useState<string | null>(null)
+  const [picked, pick] = useState<string | null>(initial && initial.date!==today ? initial.date : null)
   const day = picked ?? today
-  const [calendarAnchor, setCalendarAnchor] = useState<string | null>(null)
+  const [calendarAnchor, setCalendarAnchor] = useState<string | null>(initial && initial.date!==today ? initial.date : null)
   const anchor = calendarAnchor ?? today
   const [stock, setStock] = useState<{id: string; entry?: FoodStockItem} | null>(null)
-  const [meal, setMeal] = useState<{id: string; entry?: SolidEntry} | null>(null)
+  const [meal, setMeal] = useState<{id: string; entry?: SolidEntry} | null>(()=>initial?.add ? {id:crypto.randomUUID()} : null)
   const [consume, setConsume] = useState<string | null>(null)
   const [deletion, setDeletion] = useState<{id: string; kind: 'stock' | 'meal'} | null>(null)
   const [notice, setNotice] = useState('')
@@ -104,7 +106,8 @@ export function Solids({state, now, change}: {state: AppState; now: Date; change
     setConsume(null)
   }
   return <div className="stack solids">
-    <h1>이유식</h1>
+    <div className="spread"><h1>이유식</h1><button className="primary" onClick={()=>setMeal({id:crypto.randomUUID()})}>{day===today?'오늘':day.slice(5)} 기록 추가</button></div>
+    <HomeGuide solids age={monthsOld(state.profile.value?.birth ?? '',now)}/>
     <section className="stack"><h2>보관함</h2>
       <div className="stock-strip" aria-label="이유식 보관함">
         <button className="stock-card secondary" onClick={() => setStock({id: crypto.randomUUID()})}>＋ 추가</button>

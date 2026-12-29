@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import {
   BookHeart, ChartNoAxesColumn, ChevronLeft, CloudSun, Menu, MessageCircle, Moon, Settings, Sparkles, Sun, Syringe, Utensils, X, CalendarCheck,
 } from 'lucide-react'
-import { stageModeLabels, stageModes, type StageMode } from './lib/stage'
+import { starts, palettes, priorities, type Palette, type Home } from './lib/home'
 
 export type View = 'today' | 'analytics' | 'leaps' | 'vaccines' | 'solids' | 'growth' | 'assistant' | 'mcp' | 'settings'
 export const viewTitles: Record<View, string> = {
@@ -49,10 +49,10 @@ const navItems: {view: View; label: string; hint?: string; Icon: typeof Sun}[] =
 ]
 type DrawerProps = {
   open: boolean; close: () => void; view: View; go: (view: View) => void
-  stageMode: StageMode; setStageMode: (mode: StageMode) => void; dark: boolean; setDark: (value: boolean) => void
+  home: Home; updateHome: (next: Home) => void; displayError: boolean; dark: boolean; setDark: (value: boolean) => void
 }
 /** Slide-over menu: backdrop, Escape to close, focus trapped while open and restored on close. */
-export function MenuDrawer({open, close, view, go, stageMode, setStageMode, dark, setDark}: DrawerProps) {
+export function MenuDrawer({open, close, view, go, home, updateHome, displayError, dark, setDark}: DrawerProps) {
   const panel = useRef<HTMLElement>(null)
   const opener = useRef<Element | null>(null)
   useEffect(() => {
@@ -79,10 +79,26 @@ export function MenuDrawer({open, close, view, go, stageMode, setStageMode, dark
         <Sparkles size={20} strokeWidth={2.2}/>
         <span><strong>내 AI 연결</strong><small>ChatGPT · Claude MCP</small></span>
       </button>
-      <div className="drawer-stage" role="group" aria-label="홈 화면 포커스">
-        <span>홈 화면 포커스</span>
-        <div>{stageModes.map(mode => <button key={mode} aria-pressed={stageMode === mode} onClick={() => setStageMode(mode)}>{stageModeLabels[mode]}</button>)}</div>
-      </div>
+      <section className="customize" aria-label="화면 설정">
+        <label>앱 시작 화면
+          <select value={home.start} onChange={e=>updateHome({...home,start:e.target.value as Home['start']})}>
+            {starts.map(id=><option key={id} value={id}>{viewTitles[id]}</option>)}
+          </select>
+        </label>
+        <label>오늘 맨 위에
+          <select value={home.priority} onChange={e=>updateHome({...home,priority:e.target.value as Home['priority']})}>
+            {Object.entries(priorities).map(([id,title])=><option key={id} value={id}>{title}</option>)}
+          </select>
+        </label>
+        <div className="swatches" role="group" aria-label="색상 테마">
+          {(Object.keys(palettes) as Palette[]).map(id=><button key={id} data-tone={id}
+            aria-pressed={id===home.palette} onClick={()=>updateHome({...home,palette:id})}>
+            <i aria-hidden="true">{id===home.palette?'✓':''}</i>{palettes[id]}</button>)}
+        </div>
+        {displayError ? <small role="alert">설정을 저장할 수 없어 이번에만 적용해요.</small> :
+          <small>이 기기에 저장돼요. 시작 화면은 앱을 새로 열 때 적용돼요.</small>}
+        <button className="preview-home" onClick={()=>go(home.start)}>{viewTitles[home.start]} 열기</button>
+      </section>
       <ul className="drawer-nav">{navItems.map(({view: target, label, hint, Icon}) => <li key={target}>
         <button aria-current={view === target ? 'page' : undefined} onClick={() => go(target)}>
           <i className="drawer-nav-icon" aria-hidden="true"><Icon size={18} strokeWidth={1.9}/></i><span>{label}{hint && <small>{hint}</small>}</span></button>

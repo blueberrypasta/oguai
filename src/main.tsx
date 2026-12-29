@@ -15,7 +15,7 @@ import { TodayView } from './TodayView'
 import { AppHeader,MenuDrawer,type View } from './Shell'
 import { McpHub } from './McpHub'
 import { babyDay } from './lib/daily'
-import { isStageMode,resolveStage,stageModeKey,type StageMode } from './lib/stage'
+import { readHome, type Home } from './lib/home'
 import { Solids } from './Solids'
 import { PatternClock } from './PatternClock'
 import { GrowthCharts } from './GrowthCharts'
@@ -42,6 +42,7 @@ import type { WeightEntry, WeightRecord } from './lib/weights'
 import './style.css'
 import './minimal.css'
 import './oguai.css'
+import './home.css'
 
 const timelineViews = [{id: 'leaps', label: '발달 타임라인'}, {id: 'vaccines', label: '예방·검진'}] as const
 const growthTabs=['성장','일기'] as const
@@ -49,10 +50,19 @@ function App() {
   const {state,account,last,sync,syncStatus,storageError,change}=useData()
   const speech=useSpeech()
   const [prefill,setPrefill]=useState<AssistantPrefill | null>(null)
-  const [view,setView]=useState<View>('today')
+  const [home,setHome]=useState(()=>readHome(localGet('oguai:start'),localGet('oguai:priority'),localGet('oguai:palette'),localGet('oguai:stage')))
+  const [view,setView]=useState<View>(home.start)
+  const [displayError,setDisplayError]=useState(false)
+  function updateHome(next:Home) {
+    setHome(next)
+    try {
+      for(const [key,value] of Object.entries(next)) localSet('oguai:'+key,value)
+      setDisplayError(false)
+    } catch { setDisplayError(true) }
+  }
+  const [mealStart,setMealStart]=useState<{date:string;add:boolean}|null>(null)
   const [menu,setMenu]=useState(false)
   const [growthTab,setGrowthTab]=useState<(typeof growthTabs)[number]>('성장')
-  const [stageMode,setStageModeState]=useState<StageMode>(()=>{const v=localGet(stageModeKey);return isStageMode(v)?v:'auto'})
   const [now,setNow]=useState(()=>new Date())
   const day=todayISO(now)
   const [diaryLeap,setDiaryLeap]=useState<number|null>(null)
@@ -84,12 +94,11 @@ function App() {
   },[])
   useEffect(()=>{
     document.documentElement.dataset.dark=dark?'yes':'no'
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content',dark?'#161412':'#F7F4EE')
-  },[dark])
-  const stage=resolveStage(stageMode,profile,now)
+    document.documentElement.dataset.palette=home.palette
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content',getComputedStyle(document.documentElement).backgroundColor)
+  },[dark,home.palette])
   const closeMenu=useCallback(()=>setMenu(false),[])
-  function setStageMode(mode:StageMode){setStageModeState(mode);try{localSet(stageModeKey,mode==='auto'?'':mode)}catch{/* display still updates */}}
-  function go(next:View){if(next!==view)speech.stop();if(next==='growth')setDiaryLeap(null);setView(next);setMenu(false);window.scrollTo(0,0)}
+  function go(next:View){setMealStart(null);if(next!==view)speech.stop();if(next==='growth'){setDiaryLeap(null);setGrowthTab('성장')};setView(next);setMenu(false);window.scrollTo(0,0)}
   function calendar(){download('오구아이-도약.ics',makeICS(profile.due),'text/calendar;charset=utf-8')}
   function updateCare(id:string,value:CareEntry|null) {
     change(x=>({...x,care:{...x.care,[id]:{at:nextStamp(x),value}}}))
@@ -141,20 +150,20 @@ function App() {
   const babyLine=[profile.name,dayCount??(profile.due?age:'')].filter(Boolean).join(' · ')
   return <><div className="app">
     <AppHeader view={view} babyLine={babyLine} openMenu={()=>setMenu(true)} goToday={()=>go('today')} openMcp={()=>go('mcp')}/>
-    <MenuDrawer open={menu} close={closeMenu} view={view} go={go} stageMode={stageMode} setStageMode={setStageMode}
+    <MenuDrawer open={menu} close={closeMenu} view={view} go={go} home={home} updateHome={updateHome} displayError={displayError}
       dark={dark} setDark={value=>{setDark(value);try{localSet('agigyeol:dark',value?'yes':'')}catch{/* display still updates */}}}/>
     {storageError&&<p role="alert" className="error">{storageError}</p>}
     <main data-view={view}>
       {view==='today'&&<TodayView state={state} profile={profile} now={now} care={care} pumps={pumps} weights={weights} change={change}
         saveCare={updateCare} savePump={savePump} removePump={removePump} saveWeight={saveWeight} removeWeight={removeWeight}
-        stage={stage} actual={actual} openView={go}
+        priority={home.priority} actual={actual} openView={go} openMeals={(date,add)=>{go('solids');setMealStart({date,add})}}
         voice={voice} onboarding={!state.profile.value&&<section className="onboard"><h2>우리 아기 프로필을 만들어 주세요</h2>
           <p>이름과 출산예정일을 넣으면 생후 일수와 도약 일정이 홈에 나타나요.</p>
           <button className="primary" onClick={openSettings}>아기 프로필 만들기</button></section>}/>}
       {view==='analytics'&&<Analytics entries={care.map(([,item])=>item)} now={now} profile={profile} weights={weights} pumps={pumps}
         onSaveWeight={saveWeight} onDeleteWeight={removeWeight} onToggleEligibility={eligible=>change(x=>applyFormulaEligibility(x,eligible))}
         pattern={<PatternClock state={state} profile={profile} now={now}/>} growth={growth}/>}
-      {view==='solids'&&<Solids state={state} now={now} change={change}/>}
+      {view==='solids'&&<Solids initial={mealStart} state={state} now={now} change={change}/>}
       {(view==='leaps'||view==='vaccines')&&<div className="timeline-view">
         <div className="tl-segments tl-navigation" role="group" aria-label="성장 · 발달 메뉴">
           {timelineViews.map(({id,label})=><button key={id} aria-pressed={view===id} onClick={()=>go(id)}>{label}</button>)}
