@@ -1,0 +1,64 @@
+:root[data-palette=peach],[data-tone=peach]{--tone:#B8492C;--light:#FFAB90;--wash:#FFE5D4}
+:root[data-palette=lagoon],[data-tone=lagoon]{--tone:#15619B;--light:#8BCFFF;--wash:#D6EEFF}
+:root[data-palette=forest],[data-tone=forest]{--tone:#166852;--light:#82DEBC;--wash:#D1F4E4}
+:root[data-palette=iris],[data-tone=iris]{--tone:#6942AC;--light:#C8B0FF;--wash:#EAE0FF}
+:root[data-palette],:root[data-palette] .app{
+  --page:color-mix(in srgb,var(--wash) 32%,#f9fafb);
+  --surface-soft:color-mix(in srgb,var(--wash) 23%,white);
+  --ink:#20232D;--muted:#58606D;--strong:var(--tone);--accent-ink:var(--tone);
+  --tint:var(--wash);--hero:var(--wash);--pill:color-mix(in srgb,var(--wash) 40%,#eff0f4);
+  --line:color-mix(in srgb,var(--tone) 12%,#f7f8fa);
+  --shadow-card:0 8px 32px #1c24400a,0 1px 3px #1c244006;
+}
+:root[data-palette][data-dark=yes],:root[data-palette][data-dark=yes] .app{
+  --page:#101116;--ink:#F5F5FA;--muted:#B6B9C6;--surface:#1B1D24;--surface-soft:#22242D;
+  --strong:var(--light);--accent-ink:var(--light);
+  --tint:color-mix(in srgb,var(--tone) 35%,var(--surface));--hero:var(--tint);
+  --pill:#292B36;--line:#373B47;
+}
+.app .brand-mark rect{fill:var(--tone)}
+.app .shell-bar{backdrop-filter:blur(22px) saturate(150%);-webkit-backdrop-filter:blur(22px) saturate(150%)}
+.app .drawer{gap:14px}
+.customize{display:grid;gap:8px;flex:none}
+.customize label{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;font-size:14px;color:var(--ink);font-weight:650}
+.customize select{width:100%;min-width:0;min-height:44px;padding:6px 8px;border-radius:13px;background:var(--surface-soft);color:var(--accent-ink);border:1px solid var(--line);font-size:16px}
+.swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:2px}
+.swatches button{display:grid;justify-items:center;gap:4px;font-size:12px;padding:6px 0;border-radius:12px;color:var(--ink)}
+.swatches i{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--tone);color:white;font:bold 16px sans-serif}
+.swatches button[aria-pressed=true]{background:var(--pill)}
+.customize small{line-height:1.5;word-break:keep-all;color:var(--muted)}
+.app .preview-home,.app .daily-fab{background:var(--tone);color:#fff}
+.preview-home{min-height:44px;font-size:14px;border-radius:15px;font-weight:700}
+.app .today-view{min-width:0;grid-template-columns:minmax(0,1fr);gap:12px}
+.app .focus{padding:0 18px 15px;gap:4px 8px;grid-template-columns:minmax(0,1fr) minmax(0,38%);border:none;border-radius:28px;background:linear-gradient(155deg,var(--hero),var(--surface) 72%);box-shadow:var(--shadow-card)}
+.app .focus::before{display:none}
+.app .focus-action{margin:0 -18px 8px;padding:0 0 0 18px;display:flex;align-items:center;justify-content:space-between;grid-column:1/-1;color:var(--accent-ink);border-bottom:1px solid var(--line);border-radius:0}
+.focus-action span{display:flex;align-items:center;gap:4px;font-weight:750;font-size:15px}
+.horizon{width:42%;max-width:144px;min-height:48px;align-self:end;display:block;color:var(--strong)}
+.priority-value{grid-column:1/-1;display:grid;gap:2px;margin-bottom:8px;overflow-wrap:anywhere}
+.priority-value strong{font:750 24px/1.35 var(--font-number);letter-spacing:-.045em}
+.app .focus-since{justify-self:end;max-width:100%;overflow-wrap:anywhere}
+.app .focus-total{flex-wrap:wrap;container-type:inline-size}
+.app .focus-total strong{font-size:clamp(32px,25cqi,58px);overflow-wrap:anywhere}
+.app .growth .focus-total strong{font-size:clamp(27px,19cqi,38px)}
+.app .focus-total span{font-size:16px}
+.app .focus-facts>div{padding-left:8px}
+.app .focus-facts>div:first-child{padding-left:0}
+.app .focus-facts dd{font-size:15px}
+.app .today-card,.app .today-milestones button,.app .story-card,.app .list-card{border-radius:21px;box-shadow:var(--shadow-card)}
+.age-guide{border-radius:17px;background:var(--surface);padding:0 14px;font-size:14px;line-height:1.6;word-break:keep-all}
+.age-guide summary{cursor:pointer;padding:12px 0;font-weight:650;color:var(--accent-ink)}
+.age-guide p{padding:0 0 14px;color:var(--ink)}
+.age-guide a{color:var(--accent-ink);text-decoration:underline}
+.app .daily-fab,.app .ai-pill svg{animation:none}
+@media(prefers-reduced-motion:no-preference){
+  .rising{animation:riseIn 1.1s cubic-bezier(.2,.8,.2,1) both}
+  .drift{animation:cloudPass 4.8s ease-in-out both}
+  .focus-total strong,.priority-value,.age-guide[open] p,.app .modal{animation:appearSoft .34s ease-out}
+  .app .today-card,.app .today-milestones{animation:appearSoft .44s ease-out}
+  .app button:active{scale:.975}
+  .app button{transition:scale .16s ease,background-color .22s ease}
+}
+@keyframes riseIn{from{transform:translateY(35px)}to{transform:translateY(0)}}
+@keyframes cloudPass{from{transform:translateX(-9px)}to{transform:translateX(13px)}}
+@keyframes appearSoft{from{opacity:0;translate:0 6px}to{opacity:1;translate:0 0}}

@@ -22,7 +22,8 @@ import { activeSleep, sleepDayBounds, sleepDurationMin, sleepLabels, sleepSchema
 import { todoSchema } from './lib/todos'
 import { summarizeSolids } from './lib/solids'
 import { describeTemp, feverAlert, liveTemps, type TempEntry } from './lib/temps'
-import type { Stage } from './lib/stage'
+import { focusFor, monthsOld, priorities, type Priority } from './lib/home'
+import { HomeGuide, Horizon } from './HomeGuide'
 import { FeverBlock, TempForm } from './Fever'
 import { SleepMotionBadge } from './MotionArt'
 import type { View } from './Shell'
@@ -36,7 +37,7 @@ type Props = {
   savePump: (id: string, entry: PumpEntry) => void; removePump: (id: string) => void
   saveWeight: (id: string, entry: WeightEntry) => void; removeWeight: (id: string) => void
   voice: ReactNode; onboarding: ReactNode
-  stage: Stage; actual: ReturnType<typeof phase>; openView: (view: View) => void
+  priority: Priority; openMeals: (date:string,add:boolean)=>void; actual: ReturnType<typeof phase>; openView: (view: View) => void
 }
 
 function SleepForm({entry, initial, onSave}: {entry?: SleepEntry; initial: Date; onSave: (value: SleepEntry) => void}) {
@@ -101,7 +102,7 @@ type Edit =
   | {kind: 'temp'; id: string; entry: TempEntry}
 
 export function TodayView(props: Props) {
-  const {state, profile, now, care, pumps, weights, change, saveCare, savePump, removePump, voice, onboarding, stage, actual, openView} = props
+  const {state, profile, now, care, pumps, weights, change, saveCare, savePump, removePump, voice, onboarding, priority, actual, openView} = props
   const [selected, select] = useState<string | null>(null)
   const [quick, setQuick] = useState<(typeof quickTabs)[number] | null>(null)
   const [notice, setNotice] = useState('')
@@ -223,6 +224,24 @@ export function TodayView(props: Props) {
   const timerSeconds = running ? Math.max(0, Math.floor((+current - Date.parse(running.entry.start)) / 1000)) : 0
   const timer = [Math.floor(timerSeconds / 3600), Math.floor(timerSeconds / 60) % 60, timerSeconds % 60].map(n => String(n).padStart(2, '0')).join(':')
   const currentCare = editing?.kind === 'care' ? editing.entries[editing.which] : null
+  const age = monthsOld(profile.birth,current)
+  const focus = focusFor(priority,age)
+  const dayPumps = pumps.filter(({entry}) => todayISO(new Date(entry.time)) === day)
+  const highlight = {
+    feeding: intake,
+    sleep: sleepSegment,
+    diaper: `소변 ${careSummary.pee} · 대변 ${careSummary.poop}`,
+    pump: dayPumps.some(({entry})=>entry.amountMl!==undefined) ? formatPumpAmount(dayPumps.reduce((sum,{entry})=>sum+(entry.amountMl??0),0)) : '—',
+    temperature: timeline.find(item=>item.kind==='temp')?.label ?? '기록 없음',
+    growth: '성장 곡선 보기',
+    vaccines: vaccineStage.label + ' · ' + vaccineDone + '/' + vaccineTotal,
+    solids: solidsDay.count + '회' + (solidsDay.measured ? ' · '+solidsDay.totalGrams+'g' : ''),
+  }[focus]
+  function openFocus() {
+    if (focus==='solids') return props.openMeals(day,false)
+    if (focus==='growth'||focus==='vaccines') return openView(focus)
+    setQuick(({feeding:'수유',sleep:'수면',diaper:'기저귀',pump:'유축',temperature:'체온·약'} as const)[focus])
+  }
   return <div className="today-view">
     {onboarding}
     {fever && <FeverBlock alert={fever} feedingText={intake} onAdd={() => setQuick('체온·약')}/>}
@@ -230,15 +249,18 @@ export function TodayView(props: Props) {
       <DayPicker day={day} today={today} select={value => select(value === today ? null : value)}/>
       <button className="icon" aria-label="마이크" onClick={() => setVoiceOpen(true)}><Mic size={18}/></button>
     </div>
-    {stage === 'growth' && <button className="solids-line" onClick={() => openView('solids')}>
-      <span><strong>이유식 {solidsDay.count}회</strong>
-        <small>{solidsDay.count ? [...new Set(solidsDay.items.map(item => item.name))].slice(0, 3).join(', ') + (solidsDay.items.some(item => item.firstTry) ? ' · 새 재료 있어요' : '') : '오늘 기록이 아직 없어요'}</small></span>
-      <ChevronRight size={16} aria-hidden="true"/>
-    </button>}
-    <section className={`focus ${stage}`} aria-label={day === today ? '오늘 먹은 양' : '이 날 먹은 양'}>
+    <section className={`focus ${focus==='feeding'?'newborn':'growth'}`} aria-label={priorities[focus]+' 중심 요약'}>
+      <button className="focus-action" onClick={openFocus}>
+        <span>{priorities[focus]} {focus==='solids'||focus==='growth'||focus==='vaccines'?'보기':'기록'} <ChevronRight size={15}/></span>
+        <Horizon/>
+      </button>
+      {focus!=='feeding' && <div className="priority-value" key={focus}>
+        <strong>{highlight}</strong>
+        {focus==='solids' && <small>{[...new Set(solidsDay.items.map(item=>item.name))].slice(0,3).join(', ') || '기록한 재료가 없어요'}</small>}
+      </div>}
       <div className="focus-main">
         <p className="focus-label">{day === today ? '오늘' : '이 날'} 먹은 양</p>
-        <p className="focus-total"><strong>{Number(careSummary.totalMl.toFixed(1))}</strong><span>mL</span></p>
+        <p className="focus-total"><strong key={careSummary.totalMl}>{Number(careSummary.totalMl.toFixed(1))}</strong><span>mL</span></p>
         <p className="focus-sub">{bottleCount > 0 ? `젖병 ${bottleCount}회` : '젖병 0회'}{careSummary.breastCount > 0 && ` · 직수 ${careSummary.breastCount}회${careSummary.breastMinutes ? ' ' + careSummary.breastMinutes + '분' : ''}`}</p>
       </div>
       <div className="focus-since">
@@ -255,6 +277,7 @@ export function TodayView(props: Props) {
         <div><dt>수면</dt><dd><i className="event-dot sleep"/><span className="sr-only">수면</span>{sleepSegment}</dd></div>
       </dl>
     </section>
+    {day===today && state.profile.value && <HomeGuide age={age} solids={focus==='solids'}/>}
     {state.profile.value && <div className="today-milestones">
       <button onClick={() => openView('leaps')}>
         <span className="milestone-label"><CloudSun size={16} aria-hidden="true"/> 성장 · 발달 <ChevronRight size={14} aria-hidden="true"/></span>
@@ -316,7 +339,12 @@ export function TodayView(props: Props) {
         {lastPump.next && <> · 다음 유축 {lastPump.next.dateLabel ? lastPump.next.dateLabel + ' ' : ''}{lastPump.next.timeText}</>}</p>}
     </section>
     <TodayTodos state={state} change={change}/>
-    <button className="daily-fab" aria-label="빠른 기록" onClick={() => setQuick('수유')}><Plus size={26}/></button>
+    <button className="daily-fab" aria-label={focus==='solids'?'이유식 추가':'빠른 기록'} onClick={() => {
+      if (focus==='solids') props.openMeals(day,true)
+      else if (focus==='growth') setQuick('몸무게·키')
+      else if (focus==='vaccines') setQuick('수유')
+      else openFocus()
+    }}><Plus size={26}/></button>
 
     {quick && <Modal title="빠른 기록" close={() => setQuick(null)}>
       <div className="quick-actions">
